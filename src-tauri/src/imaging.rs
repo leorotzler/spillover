@@ -9,8 +9,10 @@ use fast_image_resize::{IntoImageView, ResizeOptions, Resizer, images::Image as 
 use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::PngEncoder;
 use image::metadata::Orientation;
-use image::{DynamicImage, ImageDecoder, ImageEncoder, ImageReader, Rgb, RgbImage, RgbaImage};
+use image::{DynamicImage, ImageDecoder, ImageEncoder, ImageReader, RgbImage, RgbaImage};
 use serde::{Deserialize, Serialize};
+
+use crate::border::{self, BorderSpec};
 
 pub const SUPPORTED_EXTS: [&str; 6] = ["jpg", "jpeg", "png", "webp", "tif", "tiff"];
 
@@ -64,8 +66,8 @@ pub struct EncodeOptions {
 pub enum Op {
     /// Crop to `width:height` (centered if no crop is given) and resize to exactly W×H.
     Crop { crop: Option<Rect>, width: u32, height: u32 },
-    /// Fit the whole image inside W×H on a solid border; `padding` is a fraction of the shorter side.
-    Fit { width: u32, height: u32, padding: f64, color: [u8; 3] },
+    /// Fit the whole image inside W×H on a solid border (see `border::BorderSpec`).
+    Fit { width: u32, height: u32, border: BorderSpec },
     /// Crop to `count·W : H`, then cut `count` seamless W×H tiles.
     Panorama { crop: Option<Rect>, count: u32, width: u32, height: u32 },
 }
@@ -201,7 +203,7 @@ pub fn flatten_onto(img: &RgbaImage, bg: [u8; 3]) -> RgbImage {
     out
 }
 
-fn to_rgb_on(img: DynamicImage, bg: [u8; 3]) -> RgbImage {
+pub(crate) fn to_rgb_on(img: DynamicImage, bg: [u8; 3]) -> RgbImage {
     match img {
         DynamicImage::ImageRgba8(rgba) => flatten_onto(&rgba, bg),
         DynamicImage::ImageRgb8(rgb) => rgb,
@@ -216,26 +218,6 @@ pub fn crop_to(src: &DynamicImage, crop: Option<Rect>, w: u32, h: u32) -> Result
     crop_resize(src, crop_to_pixels(rect, src.width(), src.height()), (w, h))
 }
 
-/// Size of the image area when fitting iw×ih inside W×H with a padding fraction of the shorter side.
-pub fn fit_size(iw: u32, ih: u32, w: u32, h: u32, padding: f64) -> (u32, u32) {
-    let pad = (padding.clamp(0.0, 0.45) * w.min(h) as f64).round();
-    let (aw, ah) = ((w as f64 - 2.0 * pad).max(1.0), (h as f64 - 2.0 * pad).max(1.0));
-    let s = (aw / iw as f64).min(ah / ih as f64);
-    (((iw as f64 * s).round().max(1.0)) as u32, ((ih as f64 * s).round().max(1.0)) as u32)
-}
-
-/// Fit the whole image, centered, inside a W×H canvas of `color`.
-pub fn fit_into(src: &DynamicImage, w: u32, h: u32, padding: f64, color: [u8; 3]) -> Result<DynamicImage, String> {
-    let (w, h) = (w.max(1), h.max(1));
-    let (fw, fh) = fit_size(src.width(), src.height(), w, h, padding);
-    let scaled = crop_resize(src, (0.0, 0.0, src.width() as f64, src.height() as f64), (fw.min(w), fh.min(h)))?;
-    let inner = to_rgb_on(scaled, color);
-    let mut canvas = RgbImage::from_pixel(w, h, Rgb(color));
-    let (x, y) = ((w - inner.width()) / 2, (h - inner.height()) / 2);
-    image::imageops::replace(&mut canvas, &inner, x as i64, y as i64);
-    Ok(DynamicImage::ImageRgb8(canvas))
-}
-
 /// Resize the crop to `(count·W) × H` once, then cut `count` W×H tiles so the seams line up exactly.
 pub fn split_panorama(src: &DynamicImage, crop: Option<Rect>, count: u32, w: u32, h: u32) -> Result<Vec<DynamicImage>, String> {
     let (count, w, h) = (count.max(1), w.max(1), h.max(1));
@@ -246,7 +228,7 @@ pub fn split_panorama(src: &DynamicImage, crop: Option<Rect>, count: u32, w: u32
 pub fn render(src: &DynamicImage, op: &Op) -> Result<Vec<DynamicImage>, String> {
     match *op {
         Op::Crop { crop, width, height } => Ok(vec![crop_to(src, crop, width, height)?]),
-        Op::Fit { width, height, padding, color } => Ok(vec![fit_into(src, width, height, padding, color)?]),
+        Op::Fit { width, height, ref border } => Ok(vec![border::fit_into(src, width, height, border)?]),
         Op::Panorama { crop, count, width, height } => split_panorama(src, crop, count, width, height),
     }
 }
@@ -308,7 +290,7 @@ pub fn process(src_path: &Path, outputs: &[PathBuf], op: &Op, opts: &EncodeOptio
 #[cfg(test)]
 mod tests {
     use super::*;
-    use image::Rgba;
+    use image::{Rgb, Rgba};
 
     fn approx(a: f64, b: f64) -> bool {
         (a - b).abs() < 1e-9
@@ -356,26 +338,6 @@ mod tests {
             let out = crop_to(&src, None, w, h).unwrap();
             assert_eq!((out.width(), out.height()), (w, h));
         }
-    }
-
-    #[test]
-    fn fit_adds_border_and_keeps_whole_image() {
-        let src = DynamicImage::ImageRgb8(RgbImage::from_pixel(200, 100, Rgb([255, 0, 0])));
-        let out = fit_into(&src, 100, 100, 0.0, [255, 255, 255]).unwrap().to_rgb8();
-        assert_eq!(out.dimensions(), (100, 100));
-        assert_eq!(out.get_pixel(50, 5), &Rgb([255, 255, 255]), "top border");
-        assert_eq!(out.get_pixel(50, 94), &Rgb([255, 255, 255]), "bottom border");
-        let c = out.get_pixel(50, 50);
-        assert!(c[0] > 250 && c[1] < 5, "center is image: {c:?}");
-        // Padding shrinks the image: 10% of 100 px on each side → 80 px wide.
-        assert_eq!(fit_size(200, 100, 100, 100, 0.1), (80, 40));
-    }
-
-    #[test]
-    fn fit_flattens_alpha_onto_border_color() {
-        let src = DynamicImage::ImageRgba8(RgbaImage::from_pixel(100, 100, Rgba([0, 0, 0, 0])));
-        let out = fit_into(&src, 50, 50, 0.0, [0, 0, 0]).unwrap().to_rgb8();
-        assert!(out.pixels().all(|p| p == &Rgb([0, 0, 0])));
     }
 
     /// Horizontal ramp: every column has a distinct value.
@@ -446,7 +408,7 @@ mod tests {
             let opts = EncodeOptions { format: fmt, quality: 90, srgb: true };
             let ops = [
                 Op::Crop { crop: None, width: 64, height: 80 },
-                Op::Fit { width: 64, height: 80, padding: 0.05, color: [255, 255, 255] },
+                Op::Fit { width: 64, height: 80, border: BorderSpec::uniform([255, 255, 255], 0.05) },
                 Op::Panorama { crop: None, count: 3, width: 64, height: 80 },
             ];
             for (i, op) in ops.iter().enumerate() {

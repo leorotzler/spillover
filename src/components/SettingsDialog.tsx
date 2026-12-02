@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { LAYOUT_LABELS } from "../border";
 import { ratioLabel } from "../crop";
 import { allPresets, useStore } from "../store";
 import type { Theme } from "../types";
@@ -64,6 +65,10 @@ export function SettingsDialog() {
               <input type="checkbox" checked={settings.recursive} onChange={(e) => update({ recursive: e.target.checked })} />
               <span>Include subfolders when opening a folder</span>
             </label>
+            <label className="check">
+              <input type="checkbox" checked={settings.fitByDefault} onChange={(e) => update({ fitByDefault: e.target.checked })} />
+              <span>New slides use Fit + border</span>
+            </label>
           </div>
 
           <div className="field">
@@ -108,6 +113,31 @@ export function SettingsDialog() {
               Add
             </button>
           </div>
+        </div>
+
+        <div className="field">
+          <span className="label">Border styles</span>
+          {settings.borderStyles.length === 0 ? (
+            <span className="hint">None yet. Use “+ Save style” under Border in a set to save one.</span>
+          ) : (
+            <div className="preset-table">
+              {settings.borderStyles.map((b) => (
+                <div key={b.id} className="preset-row">
+                  <span className="chip-dot" style={{ background: b.border.color }} />
+                  <input
+                    className="grow plain"
+                    value={b.name}
+                    onChange={(e) => update({ borderStyles: settings.borderStyles.map((x) => (x.id === b.id ? { ...x, name: e.target.value } : x)) })}
+                    aria-label="Style name"
+                  />
+                  <span className="muted">{LAYOUT_LABELS[b.border.layout]}</span>
+                  <button className="sm icon" onClick={() => update({ borderStyles: settings.borderStyles.filter((x) => x.id !== b.id) })} title="Delete style">
+                    ✕
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </div>

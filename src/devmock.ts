@@ -46,6 +46,10 @@ export function installMock() {
         }
         case "plugin:dialog|open":
           return (a.options as { directory?: boolean })?.directory ? "C:/dev/folder" : SAMPLES.map(([n]) => url(n));
+        case "image_colors":
+          return { average: [120, 130, 110], dark: [30, 32, 28], light: [245, 236, 200], dominant: [[96, 140, 90], [240, 200, 150], [60, 90, 70]] };
+        case "pick_color":
+          return [Math.round(255 * (a.x as number)), 140, Math.round(255 * (a.y as number))];
         case "plugin:dialog|ask":
           return true;
         default:

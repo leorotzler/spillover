@@ -1,4 +1,4 @@
-import type { Border, ImageItem, Preset, Rect } from "./types";
+import type { ImageItem, Preset, Rect } from "./types";
 
 export type Orientation = "portrait" | "landscape" | "square";
 
@@ -58,24 +58,10 @@ export function transferCrop(src: Rect, item: { width: number; height: number },
   return clampPosition({ x: src.x + src.w / 2 - w / 2, y: src.y + src.h / 2 - h / 2, w, h });
 }
 
-/** Image area inside a W×H frame when fitting with a border (mirrors Rust `fit_size`), as fractions of the frame. */
-export function fitBox(iw: number, ih: number, ratio: number, padding: number) {
-  // Work on a frame of height 1 and width `ratio`.
-  const pad = Math.min(Math.max(padding, 0), 0.45) * Math.min(ratio, 1);
-  const aw = Math.max(ratio - 2 * pad, 1e-6);
-  const ah = Math.max(1 - 2 * pad, 1e-6);
-  const s = Math.min(aw / iw, ah / ih);
-  const w = (iw * s) / ratio;
-  const h = ih * s;
-  return { x: (1 - w) / 2, y: (1 - h) / 2, w, h };
-}
-
 /** Sub-rect of tile `k` of `n` in a panorama crop. */
 export const panoTile = (r: Rect, k: number, n: number): Rect => ({ x: r.x + (r.w / n) * k, y: r.y, w: r.w / n, h: r.h });
 
 /** Source pixels covered by a crop; less than the output width means the image gets enlarged. */
 export const cropPixels = (item: ImageItem, r: Rect) => [Math.round(r.w * item.width), Math.round(r.h * item.height)] as const;
-
-export const borderOf = (fit: boolean | undefined, border: Border) => (fit ? border : undefined);
 
 export const presetById = (presets: Preset[], id: string | undefined) => presets.find((p) => p.id === id) ?? presets[0];

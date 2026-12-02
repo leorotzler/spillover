@@ -1,3 +1,5 @@
+import { DEFAULT_BORDER } from "./border";
+
 export type Format = "jpg" | "png" | "webp";
 export type Theme = "system" | "dark" | "light";
 export type SetKind = "carousel" | "singles" | "panorama";
@@ -50,15 +52,37 @@ export interface Slide {
   crop?: Rect;
   /** Fit the whole image inside the frame with a border instead of cropping. */
   fit?: boolean;
+  /** Per-slide border override (merged over the set's border). */
+  border?: Partial<Border>;
   /** Singles only: each post may use its own size. */
   presetId?: string;
 }
 
+export type BorderLayout = "uniform" | "gallery" | "polaroid" | "custom";
+
 export interface Border {
   /** Hex color, e.g. "#ffffff". */
   color: string;
-  /** Fraction of the shorter side, 0..0.3. */
+  /** Border width as a fraction of the frame's shorter side (uniform/gallery/polaroid). */
   padding: number;
+  /** uniform: even · gallery: thicker bottom · polaroid: much thicker bottom · custom: `sides`. */
+  layout: BorderLayout;
+  /** Custom layout: each side as a fraction of the frame's shorter side. */
+  sides: { t: number; r: number; b: number; l: number };
+  /** Photo position in the free area (0 = left/top, 1 = right/bottom). */
+  align: { x: number; y: number };
+  /** Thin line around the photo; width as a fraction of the frame's shorter side. */
+  keyline: { width: number; color: string } | null;
+  /** Corner radius as a fraction of the frame's shorter side. */
+  radius: number;
+  /** Set level: show every photo in the set at the same size. */
+  equalSize: boolean;
+}
+
+export interface BorderStyle {
+  id: string;
+  name: string;
+  border: Border;
 }
 
 export interface PostSet {
@@ -87,7 +111,11 @@ export interface Settings {
   overwrite: boolean;
   recursive: boolean;
   theme: Theme;
+  /** Default border for new sets. */
   border: Border;
+  /** New slides start in "fit + border" mode. */
+  fitByDefault: boolean;
+  borderStyles: BorderStyle[];
   handle: string;
 }
 
@@ -104,7 +132,9 @@ export const DEFAULT_SETTINGS: Settings = {
   overwrite: false,
   recursive: false,
   theme: "system",
-  border: { color: "#ffffff", padding: 0.04 },
+  border: DEFAULT_BORDER,
+  fitByDefault: true,
+  borderStyles: [],
   handle: "your.handle",
 };
 

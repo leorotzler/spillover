@@ -1,13 +1,8 @@
 import type { ExportJob, Op } from "./api";
+import { borderSpec, equalLongEdge, fitSpecFor } from "./border";
 import { presetById } from "./crop";
 import { stemOf } from "./platform";
 import type { ImageItem, PostSet, Preset, Settings } from "./types";
-
-const hexToRgb = (hex: string): [number, number, number] => {
-  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
-  const n = m ? parseInt(m[1], 16) : 0xffffff;
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-};
 
 export function fileName(pattern: string, t: { n: number; name: string; set: string; w: number; h: number }) {
   const out = (pattern.trim() || "{n}_{name}")
@@ -24,6 +19,7 @@ export function buildJobs(sets: PostSet[], library: Map<string, ImageItem>, pres
   const jobs: ExportJob[] = [];
   for (const set of sets) {
     const subdir = settings.subfolders ? set.name : null;
+    const longEdge = equalLongEdge(set, library, presets);
     set.slides.forEach((slide, i) => {
       if (!library.has(slide.path)) return;
       const p = presetById(presets, set.kind === "singles" ? (slide.presetId ?? set.presetId) : set.presetId);
@@ -34,8 +30,9 @@ export function buildJobs(sets: PostSet[], library: Map<string, ImageItem>, pres
         op = { kind: "panorama", crop: slide.crop ?? null, count: set.panoCount, width: p.width, height: p.height };
         names = Array.from({ length: set.panoCount }, (_, k) => fileName(settings.pattern, { ...tokens, n: k + 1 }));
       } else {
-        op = slide.fit
-          ? { kind: "fit", width: p.width, height: p.height, padding: set.border.padding, color: hexToRgb(set.border.color) }
+        const fit = fitSpecFor(set, slide, library, presets);
+        op = fit
+          ? { kind: "fit", width: p.width, height: p.height, border: borderSpec({ ...fit, longEdge }) }
           : { kind: "crop", crop: slide.crop ?? null, width: p.width, height: p.height };
         names = [fileName(settings.pattern, { ...tokens, n: i + 1 })];
       }

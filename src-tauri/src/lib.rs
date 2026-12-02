@@ -1,3 +1,4 @@
+pub mod border;
 pub mod imaging;
 
 use std::collections::HashSet;
@@ -296,6 +297,26 @@ fn cancel_export(state: State<'_, AppState>) {
     state.cancel.store(true, Ordering::SeqCst);
 }
 
+// ---------- colors ----------
+
+fn open_rgb(path: &str) -> Result<image::DynamicImage, String> {
+    let mut r = image::ImageReader::open(path).map_err(|e| e.to_string())?.with_guessed_format().map_err(|e| e.to_string())?;
+    r.no_limits();
+    r.decode().map_err(|e| e.to_string())
+}
+
+/// Palette of a (preview) image for "border color from photo".
+#[tauri::command]
+async fn image_colors(path: String) -> Result<border::Palette, String> {
+    tauri::async_runtime::spawn_blocking(move || Ok(border::palette(&open_rgb(&path)?))).await.map_err(|e| e.to_string())?
+}
+
+/// Eyedropper: color at normalized (x, y) of a (preview) image.
+#[tauri::command]
+async fn pick_color(path: String, x: f64, y: f64) -> Result<[u8; 3], String> {
+    tauri::async_runtime::spawn_blocking(move || Ok(border::pick(&open_rgb(&path)?, x, y))).await.map_err(|e| e.to_string())?
+}
+
 // ---------- settings, projects & misc ----------
 
 fn write_json_atomic(p: &Path, value: &serde_json::Value) -> Result<(), String> {
@@ -383,7 +404,9 @@ pub fn run() {
             save_settings,
             save_project,
             load_project,
-            reveal_path
+            reveal_path,
+            image_colors,
+            pick_color
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -449,7 +472,7 @@ mod tests {
 
     #[test]
     fn op_json_shape() {
-        let op: Op = serde_json::from_str(r#"{"kind":"fit","width":1080,"height":1350,"padding":0.05,"color":[255,255,255]}"#).unwrap();
+        let op: Op = serde_json::from_str(r#"{"kind":"fit","width":1080,"height":1350,"border":{"color":[255,255,255],"sides":[0.05,0.05,0.05,0.05]}}"#).unwrap();
         assert!(matches!(op, Op::Fit { width: 1080, .. }));
         let op: Op = serde_json::from_str(r#"{"kind":"panorama","crop":{"x":0,"y":0,"w":1,"h":0.5},"count":3,"width":1080,"height":1350}"#).unwrap();
         assert_eq!(op.outputs(), 3);

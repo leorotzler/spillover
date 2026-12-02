@@ -1,4 +1,5 @@
 import { useRef } from "react";
+import { type FitSpec, fitSpecFor } from "../border";
 import { panoTile } from "../crop";
 import { allPresets, cropOrDefault, frameRatio, presetOfSlide, useCurrent, useLibraryMap, useStore } from "../store";
 import { GRID_RATIO, type ImageItem, type PostSet, type Preset, type Slide } from "../types";
@@ -8,7 +9,7 @@ interface Frame {
   item?: ImageItem;
   rect?: PostSet["slides"][number]["crop"];
   ratio: number;
-  fit?: PostSet["border"];
+  fit?: FitSpec;
 }
 
 /** The images Instagram would show for a set, in order (panoramas are expanded into tiles). */
@@ -24,7 +25,7 @@ function framesOf(set: PostSet, lib: Map<string, ImageItem>, presets: Preset[], 
   const slides = only ? [only] : set.slides;
   return slides.map((sl) => {
     const p = presetOfSlide(set, sl, presets);
-    return { item: lib.get(sl.path), rect: sl.crop, ratio: p.width / p.height, fit: sl.fit ? set.border : undefined };
+    return { item: lib.get(sl.path), rect: sl.crop, ratio: p.width / p.height, fit: fitSpecFor(set, sl, lib, presets) };
   });
 }
 

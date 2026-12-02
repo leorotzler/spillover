@@ -11,7 +11,10 @@ import { SetList } from "./components/SetList";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { SlideRender } from "./components/SlideRender";
 import { SlideStrip } from "./components/SlideStrip";
+import * as api from "./api";
 import { fileSrc } from "./api";
+import { fitLayout, fitSpecFor, rgbToHex } from "./border";
+import { usePicker } from "./components/BorderControls";
 import { useDrag } from "./drag";
 import { MOD, baseName, dirOf, joinPath, modKey } from "./platform";
 import { allPresets, frameRatio, presetOfSlide, useCurrent, useLibraryMap, useStore } from "./store";
@@ -38,6 +41,9 @@ export default function App() {
   const view = useStore((s) => s.view);
   const projectPath = useStore((s) => s.projectPath);
   const dirty = useStore((s) => s.dirty);
+  const canUndo = useStore((s) => s.past.length > 0);
+  const canRedo = useStore((s) => s.future.length > 0);
+  const picking = usePicker((s) => !!s.target);
   const toast = useStore((s) => s.toast);
   const { set, slide, index } = useCurrent();
   const lib = useLibraryMap();
@@ -156,8 +162,18 @@ export default function App() {
     const onKey = (e: KeyboardEvent) => {
       const s = useStore.getState();
       if (e.key === "Escape" && s.settingsOpen) return s.setSettingsOpen(false);
+      if (e.key === "Escape" && usePicker.getState().target) return usePicker.setState({ target: null });
+      const t = e.target as HTMLElement;
+      const typing = t.tagName === "INPUT" || t.tagName === "SELECT" || t.tagName === "TEXTAREA";
       if (modKey(e)) {
         const k = e.key.toLowerCase();
+        // Undo/redo of the sets; inside text fields the native text undo wins.
+        if ((k === "z" || k === "y") && !typing && !s.settingsOpen) {
+          e.preventDefault();
+          if (k === "y" || e.shiftKey) s.redo();
+          else s.undo();
+          return;
+        }
         const run: Record<string, () => void> = {
           s: () => saveProject(e.shiftKey),
           o: () => openProject(),
@@ -176,8 +192,7 @@ export default function App() {
         }
         return;
       }
-      const t = e.target as HTMLElement;
-      if (t.tagName === "INPUT" || t.tagName === "SELECT" || t.tagName === "TEXTAREA" || s.settingsOpen) return;
+      if (typing || s.settingsOpen) return;
       const cur = s.sets.find((x) => x.id === s.currentSetId);
       const sl = cur?.kind === "panorama" ? cur.slides[0] : cur?.slides[s.currentSlide];
       if (e.key === "ArrowRight") (s.stepSlide(1), e.preventDefault());
@@ -222,6 +237,14 @@ export default function App() {
             Save
           </button>
         </div>
+        <div className="tb-group">
+          <button className="ghost icon" onClick={st.undo} disabled={!canUndo} title={`Undo (${MOD}Z)`}>
+            ↶
+          </button>
+          <button className="ghost icon" onClick={st.redo} disabled={!canRedo} title={`Redo (${MOD}Shift+Z)`}>
+            ↷
+          </button>
+        </div>
         <div className="tb-sep" />
         <div className="tb-group">
           <button onClick={importFolder}>Import folder</button>
@@ -256,8 +279,30 @@ export default function App() {
             <>
               {slide.fit ? (
                 <div className="fit-stage">
-                  <div className="fit-frame" style={{ ["--r" as string]: ratio }}>
-                    <SlideRender item={item} ratio={ratio} fit={set.border} hi />
+                  <div
+                    className={`fit-frame ${picking ? "picking" : ""}`}
+                    style={{ ["--r" as string]: ratio }}
+                    onClick={(e) => {
+                      const target = usePicker.getState().target;
+                      const spec = fitSpecFor(set, slide, lib, presets);
+                      if (!target || !spec || !item.preview) return;
+                      const r = e.currentTarget.getBoundingClientRect();
+                      const box = fitLayout(item.width, item.height, ratio, spec.border, spec.longEdge);
+                      const u = ((e.clientX - r.left) / r.width - box.x) / box.w;
+                      const v = ((e.clientY - r.top) / r.height - box.y) / box.h;
+                      if (u < 0 || u > 1 || v < 0 || v > 1) return;
+                      usePicker.setState({ target: null });
+                      api.pickColor(item.preview, u, v).then((c) => {
+                        const color = rgbToHex(c);
+                        const s = useStore.getState();
+                        const cur = s.sets.find((x) => x.id === target.setId);
+                        const sl = cur?.slides.find((x) => x.id === target.slideId);
+                        if (target.slideId && sl) s.patchSlide(target.setId, sl.id, { border: { ...sl.border, color } });
+                        else s.setBorder(target.setId, { color });
+                      }, () => {});
+                    }}
+                  >
+                    <SlideRender item={item} ratio={ratio} fit={fitSpecFor(set, slide, lib, presets)} hi />
                   </div>
                 </div>
               ) : (

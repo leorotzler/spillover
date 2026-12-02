@@ -1,10 +1,55 @@
+import { useState } from "react";
+import { effectiveBorder } from "../border";
 import { cropPixels, ratioLabel } from "../crop";
 import { baseName } from "../platform";
 import { allPresets, cropOrDefault, frameRatio, presetOfSlide, useCurrent, useLibraryMap, useStore } from "../store";
 import { CAROUSEL_LIMIT, KIND_LABELS } from "../types";
+import { BorderControls } from "./BorderControls";
 import { confirmDeleteSet } from "./SetList";
 
-const SWATCHES = ["#ffffff", "#000000", "#f2efe9", "#57cc99"];
+/** Saved border styles: apply with one click, save the current border under a name. */
+function BorderStyles({ setId }: { setId: string }) {
+  const styles = useStore((s) => s.settings.borderStyles);
+  const border = useStore((s) => s.sets.find((x) => x.id === setId)?.border);
+  const [name, setName] = useState<string | null>(null);
+  const { setBorder, saveBorderStyle } = useStore.getState();
+  if (!border) return null;
+  const save = () => {
+    saveBorderStyle(name ?? "", border);
+    setName(null);
+  };
+  return (
+    <div className="field">
+      <span className="label">Styles</span>
+      <div className="row wrap">
+        {styles.map((st) => (
+          <button key={st.id} className="chip-btn" onClick={() => setBorder(setId, { ...st.border, equalSize: border.equalSize })} title="Apply this border style">
+            <span className="chip-dot" style={{ background: st.border.color }} />
+            {st.name}
+          </button>
+        ))}
+        {name === null ? (
+          <button className="chip-btn ghost" onClick={() => setName("")} title="Save the current border as a style">
+            + Save style
+          </button>
+        ) : (
+          <input
+            className="chip-input"
+            autoFocus
+            placeholder="Style name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") save();
+              if (e.key === "Escape") setName(null);
+            }}
+            onBlur={() => (name.trim() ? save() : setName(null))}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
 
 export function Inspector() {
   const { set, slide } = useCurrent();
@@ -70,22 +115,21 @@ export function Inspector() {
       )}
 
       {set.kind !== "panorama" && (
-        <div className="field">
-          <span className="label">Border for “fit” slides</span>
-          <div className="row">
-            {SWATCHES.map((c) => (
-              <button key={c} className={`swatch ${set.border.color.toLowerCase() === c ? "on" : ""}`} style={{ background: c }} onClick={() => setBorder(set.id, { color: c })} title={c} />
-            ))}
-            <label className="swatch custom" title="Custom color">
-              <input type="color" value={set.border.color} onChange={(e) => setBorder(set.id, { color: e.target.value })} />
-            </label>
+        <>
+          <div className="divider" />
+          <div className="panel-title">
+            <h3>Border</h3>
           </div>
-          <span className="label">
-            Padding <b>{Math.round(set.border.padding * 100)}%</b>
-          </span>
-          <input type="range" min={0} max={20} value={Math.round(set.border.padding * 100)} onChange={(e) => setBorder(set.id, { padding: +e.target.value / 100 })} />
-          {!anyFit && <span className="hint">Switch a slide to “Fit” to use the border.</span>}
-        </div>
+          {!anyFit && <span className="hint">Used by slides set to “Fit + border”. New slides use Fit {settings.fitByDefault ? "by default" : "when you switch them"}.</span>}
+          <BorderControls
+            border={set.border}
+            onChange={(p) => setBorder(set.id, p)}
+            previewPath={item?.preview}
+            pickTarget={slide?.fit ? { setId: set.id } : undefined}
+            setLevel
+          />
+          <BorderStyles setId={set.id} />
+        </>
       )}
 
       {slide && item && (
@@ -139,6 +183,23 @@ export function Inspector() {
                 ))}
               </select>
             </div>
+          )}
+
+          {slide.fit && set.kind !== "panorama" && (
+            <>
+              <label className="check" title="Give this slide its own border instead of the set's">
+                <input type="checkbox" checked={!!slide.border} onChange={(e) => patchSlide(set.id, slide.id, { border: e.target.checked ? { ...set.border } : undefined })} />
+                <span>Own border for this slide</span>
+              </label>
+              {slide.border && (
+                <BorderControls
+                  border={effectiveBorder(set, slide)}
+                  onChange={(p) => patchSlide(set.id, slide.id, { border: { ...slide.border, ...p } })}
+                  previewPath={item.preview}
+                  pickTarget={{ setId: set.id, slideId: slide.id }}
+                />
+              )}
+            </>
           )}
 
           {!slide.fit && (

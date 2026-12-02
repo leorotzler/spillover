@@ -1,4 +1,5 @@
 import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
+import type { borderSpec } from "./border";
 import type { Format, ImageItem, Rect, Settings } from "./types";
 
 export interface PreviewEvent {
@@ -28,7 +29,7 @@ export interface ExportSummary {
 
 export type Op =
   | { kind: "crop"; crop: Rect | null; width: number; height: number }
-  | { kind: "fit"; width: number; height: number; padding: number; color: [number, number, number] }
+  | { kind: "fit"; width: number; height: number; border: ReturnType<typeof borderSpec> }
   | { kind: "panorama"; crop: Rect | null; count: number; width: number; height: number };
 
 export interface ExportJob {
@@ -68,3 +69,13 @@ export const saveSettings = (settings: Settings) => invoke<void>("save_settings"
 export const saveProject = (path: string, project: unknown) => invoke<void>("save_project", { path, project });
 export const loadProject = (path: string) => invoke<unknown>("load_project", { path });
 export const revealPath = (path: string) => invoke<void>("reveal_path", { path });
+
+export type Rgb = [number, number, number];
+export interface Palette {
+  average: Rgb;
+  dark: Rgb;
+  light: Rgb;
+  dominant: Rgb[];
+}
+export const imageColors = (path: string) => invoke<Palette>("image_colors", { path });
+export const pickColor = (path: string, x: number, y: number) => invoke<Rgb>("pick_color", { path, x, y });

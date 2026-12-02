@@ -5,7 +5,8 @@ Desktop app (Windows + macOS) that prepares images for Instagram:
 - **Carousels**: up to 20 slides, one ratio for all, drag to reorder, frame each slide, export `01_…`, `02_…`.
 - **Posts**: single images, each with its own size.
 - **Panorama**: one wide image split into N slides that line up edge to edge.
-- **Fit + border**: put the whole image on a colored border instead of cropping it (per slide).
+- **Fit + border**: put the whole image on a border instead of cropping it. Even, Gallery (deeper bottom), Polaroid or custom sides; photo position; keyline; rounded corners; same photo size on every slide; colors from the photo (eyedropper or palette); per-slide override; saved border styles.
+- **Undo / redo** for everything you do to sets.
 - **Phone & grid preview**: swipe through a carousel in an Instagram-style frame, and see the 3:4 profile-grid crop.
 - **Projects**: save and reopen everything as a `.spillover` file (JSON with absolute image paths).
 - sRGB conversion (Display P3 / Adobe RGB → sRGB), JPG / PNG / WebP output, adjustable quality.
@@ -22,6 +23,7 @@ Sets: drag to reorder, double-click to rename, right-click for Rename / Duplicat
 | ← / → | Previous / next slide |
 | R or double-click | Reset framing |
 | F | Toggle crop / fit + border |
+| Ctrl/⌘ Z · Ctrl/⌘ Shift Z | Undo · redo |
 | Delete | Remove slide |
 | Ctrl/⌘ S, Shift+S | Save / save as project |
 | Ctrl/⌘ O | Open project |
@@ -87,6 +89,7 @@ The app is unsigned. The first time you open it: right-click → Open, or run
 
 ```
 src-tauri/src/imaging.rs   pure image pipeline (decode, EXIF, sRGB, crop, fit, panorama, encode) + tests
+src-tauri/src/border.rs    fit + border rendering, palette, eyedropper + tests
 src-tauri/src/lib.rs       Tauri commands: scan, previews, export, settings, projects, reveal
 src/store.ts               Zustand store: library, sets, slides, projects, settings
 src/crop.ts                normalized-rect math mirrored from Rust

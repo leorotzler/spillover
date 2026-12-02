@@ -1,3 +1,4 @@
+import { fitSpecFor } from "../border";
 import { panoTile, ratioLabel } from "../crop";
 import { beginDrag, useDrag } from "../drag";
 import { allPresets, cropOrDefault, frameRatio, presetOfSlide, useCurrent, useLibraryMap, useStore } from "../store";
@@ -79,7 +80,7 @@ export function SlideStrip({ onAdd }: { onAdd: () => void }) {
               style={{ aspectRatio: String(ratio) }}
               onPointerDown={(e) => beginDrag(e, () => ({ kind: "slide", setId: set.id, from: i }), item?.thumb, () => selectSlide(i))}
             >
-              <SlideRender item={item} rect={slide.crop} ratio={ratio} fit={slide.fit ? set.border : undefined} />
+              <SlideRender item={item} rect={slide.crop} ratio={ratio} fit={fitSpecFor(set, slide, lib, presets)} />
               <span className="tile-n">{String(i + 1).padStart(2, "0")}</span>
               {slide.fit && <span className="tile-tag">fit</span>}
               <button

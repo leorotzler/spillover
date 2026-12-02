@@ -13,7 +13,8 @@ Set kinds:
 - **Posts** (`kind: "singles"`): independent single images; each may use its own size.
 - **Panorama**: one wide image cropped to `N·W : H` and cut into N seamless W×H slides.
 
-Per slide: **crop** (movable/zoomable box locked to the ratio) or **fit + border** (whole image on a colored border with padding).
+Per slide: **crop** (movable/zoomable box locked to the ratio) or **fit + border** (whole image on a colored border). Borders have layouts (Even / Gallery / Polaroid / Custom sides), photo position, keyline, rounded corners, "same photo size on every slide", color from swatches / eyedropper / photo palette, per-slide override, and saved styles (`settings.borderStyles`).
+Undo/redo (Cmd/Ctrl+Z, Shift+Z, Ctrl+Y) covers the sets, not the library or settings.
 Extras: phone preview (swipe through a carousel), profile-grid preview (centered 3:4 crop), saved projects (`.spillover` JSON), sRGB conversion, JPG/PNG/WebP output with quality, JPG/PNG/WebP/TIFF input.
 
 Built-in sizes (`BUILTIN_PRESETS` in `src/types.ts`): 4:5 1080×1350, 3:4 1080×1440, 1:1 1080×1080, 1.91:1 1080×566, Reel/Story 9:16 1080×1920. Users can add custom sizes in Settings.
@@ -40,6 +41,7 @@ Sets can be reordered by dragging in the set list; right-click a set for Rename 
 ```
 src-tauri/
   src/imaging.rs        Pure image pipeline + unit tests. NO Tauri types here.
+  src/border.rs         Pure fit + border rendering (layout, keyline, rounded corners), palette + eyedropper + tests
   src/lib.rs            Tauri commands, export name planning, settings/project IO + tests
   src/main.rs           Binary entry (calls spillover_lib::run)
   examples/bench.rs     Speed benchmark
@@ -52,7 +54,8 @@ src/
   App.css               Design tokens (dark/light) + all styles
   types.ts              Data model, presets, defaults, constants
   store.ts              Zustand store: settings, library, sets/slides, view, projects, export state
-  crop.ts               Normalized-rect math (mirrors Rust): defaultCrop, scaleRect, transferCrop, fitBox, panoTile
+  crop.ts               Normalized-rect math (mirrors Rust): defaultCrop, scaleRect, transferCrop, panoTile
+  border.ts             Border model helpers (mirrors Rust border.rs): sidesOf, fitLayout, equalLongEdge, fitSpecFor, borderSpec, normalizeBorder
   export.ts             Sets → export jobs + file names ({n} {name} {set} {w} {h})
   api.ts                Typed invoke wrappers, Channels, convertFileSrc
   drag.ts               Pointer-based drag & drop (library → set, slide reorder, set reorder via SET_LIST target)
@@ -64,7 +67,8 @@ src/
     SlideStrip.tsx      Ordered slide strip (reorder, remove, insert marker); panorama tile preview
     CropEditor.tsx      Crop box over the preview (move, corner-resize, wheel/pinch zoom, panorama seams)
     SlideRender.tsx     Renders a slide exactly as exported, via CSS (crop or fit + border)
-    Inspector.tsx       Set settings (ratio, border, panorama count) + current slide settings
+    Inspector.tsx       Set settings (ratio, border, styles, panorama count) + current slide settings (own border)
+    BorderControls.tsx  Border editor (layout, sides, color/eyedropper/palette, position, keyline, radius); `usePicker` eyedropper state
     ExportPanel.tsx     Output folder, format, quality, naming, export buttons, progress
     PhonePreview.tsx    Instagram-style phone frame (PhonePreview) and profile grid (GridPreview)
     SettingsDialog.tsx  Theme, sRGB, import recursion, default size, custom presets
@@ -75,17 +79,19 @@ dev-samples/            (gitignored) sample images for the browser mock
 ## Core model & data flow
 
 - **Crops are normalized rects (0–1) on the orientation-corrected original** (`Rect {x,y,w,h}`). The UI never touches full-size pixels; Rust turns the same rect into pixels at export.
-- Model (`src/types.ts`): `PostSet { id, kind, name, presetId, slides: Slide[], border {color, padding}, panoCount }`, `Slide { id, path, crop?, fit?, presetId? (singles only) }`, `ImageItem` (library entry with oriented `width/height`, `thumb`, `preview`).
+- Model (`src/types.ts`): `PostSet { id, kind, name, presetId, slides: Slide[], border: Border, panoCount }`, `Slide { id, path, crop?, fit?, presetId? (singles only), border?: Partial<Border> }`. `Border { color, padding, layout, sides{t,r,b,l}, align{x,y}, keyline|null, radius, equalSize }`; sizes are fractions of the frame's short side. Effective border = set border merged with the slide override (`effectiveBorder`); equal size sends a `longEdge` cap computed in TS, `ImageItem` (library entry with oriented `width/height`, `thumb`, `preview`).
 - A slide's framing ratio comes from `frameRatio(set, slide, presets)` in `store.ts` (panorama = tile ratio × `panoCount`). Changing a ratio or panorama count keeps framing via `transferCrop`.
 - **Import:** `scan_paths` (folders/files → `ImageInfo` with EXIF-oriented dims, parallel) → library → `generate_previews` streams a 320 px thumb + 1600 px preview per image through a `Channel` (cached in `$APPCACHE/previews`, key = hash of path + size + mtime + sRGB flag + `PREVIEW_VERSION`). Store batches preview events per animation frame. Previews load via `convertFileSrc` (asset protocol).
 - **Export:** `buildJobs` (export.ts) creates `ExportJob { path, op, names[], subdir }` where `op` is `crop | fit | panorama` (serde tag `kind`, mirrors `imaging::Op`). Rust `plan_outputs` sanitizes names, adds extensions, makes them unique **sequentially before** the parallel run, and never overwrites a source file. `export` runs jobs with rayon, streams `ExportProgress`, and can be cancelled through an `AtomicBool`.
 - **Pipeline** (`imaging.rs`): decode → normalize to RGB8/RGBA8 → ICC→sRGB (if enabled and profile isn't sRGB) → apply EXIF orientation → `render(op)` (crop_to / fit_into / split_panorama) → encode (JPG flattens alpha onto white).
+- **Undo:** `store.ts` keeps `past`/`future` snapshots of `{sets, currentSetId, currentSlide}` (100 deep). Mutations go through `editSet`/`record(key)`; edits with the same key within 800 ms merge into one step.
 - **Settings:** JSON in `app_config_dir()/settings.json` via `load_settings`/`save_settings` (temp file + rename); the store saves with a 300 ms debounce. **Projects:** `.spillover` JSON `{ app, version: 1, library[], sets[], currentSetId }` via `save_project`/`load_project`; missing images are dropped on load with a notice.
 
 ## Conventions
 
 - Keep `imaging.rs` free of Tauri types so `cargo test` covers it. Put new image logic there with a unit test.
 - Lanczos samples slightly past crop edges: tests that check colors at a boundary skip the outermost pixel column.
+- `border.ts` `fitLayout` must mirror Rust `border::fit_layout`; the preview draws keyline/radius with CSS container units (`--short`).
 - TS crop math in `crop.ts` must mirror the Rust functions (`default_crop`, `fit_size`, …). Change both together.
 - Paths: `PathBuf`/`Path::join` in Rust; in TS split on `/[\\/]/` and use `platform.ts` helpers. Never build paths with a hard-coded `\\`.
 - Shortcuts use Cmd on macOS and Ctrl elsewhere (`modKey`, `MOD`).

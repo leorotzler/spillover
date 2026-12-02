@@ -1,7 +1,9 @@
 import { create } from "zustand";
 import * as api from "./api";
+import { normalizeBorder } from "./border";
 import { defaultCrop, presetById, presetRatio, transferCrop } from "./crop";
 import {
+  type Border,
   BUILTIN_PRESETS,
   CAROUSEL_LIMIT,
   DEFAULT_SETTINGS,
@@ -41,6 +43,9 @@ interface State {
   settingsOpen: boolean;
   toast: string | null;
   exp: ExportState;
+  /** Undo / redo history of the sets (not the library or settings). */
+  past: Snapshot[];
+  future: Snapshot[];
 
   init: () => Promise<void>;
   update: (patch: Partial<Settings>) => void;
@@ -76,7 +81,20 @@ interface State {
   saveProject: (path: string) => Promise<void>;
 
   setExp: (patch: Partial<ExportState>) => void;
+  undo: () => void;
+  redo: () => void;
+  saveBorderStyle: (name: string, border: Border) => void;
 }
+
+interface Snapshot {
+  sets: PostSet[];
+  currentSetId: string;
+  currentSlide: number;
+}
+
+const HISTORY = 100;
+/** Repeated edits with the same key within this window (crop drags, sliders, typing) become one undo step. */
+const COALESCE_MS = 800;
 
 const uid = () => Math.random().toString(36).slice(2, 10);
 const nameSort = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
@@ -91,7 +109,7 @@ function makeSet(kind: SetKind, existing: PostSet[], settings: Settings): PostSe
     name: `${KIND_LABELS[kind]} ${n}`,
     presetId: settings.defaultPresetId,
     slides: [],
-    border: { ...settings.border },
+    border: normalizeBorder(settings.border),
     panoCount: 3,
   };
 }
@@ -110,7 +128,8 @@ const limitFor = (set: PostSet) => (set.kind === "carousel" ? CAROUSEL_LIMIT : s
 function validSettings(saved: Partial<Settings> | null): Settings {
   const s: Settings = { ...DEFAULT_SETTINGS, ...(saved ?? {}) };
   s.customPresets = (s.customPresets ?? []).filter((p) => p && p.width > 0 && p.height > 0);
-  s.border = { ...DEFAULT_SETTINGS.border, ...(s.border ?? {}) };
+  s.border = normalizeBorder(s.border);
+  s.borderStyles = (s.borderStyles ?? []).filter((x) => x?.id && x.name).map((x) => ({ ...x, border: normalizeBorder(x.border) }));
   if (!allPresets(s).some((p) => p.id === s.defaultPresetId)) s.defaultPresetId = DEFAULT_SETTINGS.defaultPresetId;
   s.quality = Math.min(100, Math.max(40, Number(s.quality) || 90));
   delete (s as Partial<Settings> & { dpi?: number }).dpi; // removed setting
@@ -120,9 +139,31 @@ function validSettings(saved: Partial<Settings> | null): Settings {
 const first = makeSet("carousel", [], DEFAULT_SETTINGS);
 
 export const useStore = create<State>((set, get) => {
-  /** Replace one set; marks the project dirty. */
-  const editSet = (id: string, fn: (s: PostSet) => PostSet) =>
+  let lastKey = "";
+  let lastAt = 0;
+  const snap = (st: State): Snapshot => ({ sets: st.sets, currentSetId: st.currentSetId, currentSlide: st.currentSlide });
+  /** Save an undo step before changing the sets. Edits sharing `key` in quick succession are merged. */
+  const record = (key = "") => {
+    const now = Date.now();
+    const merge = key !== "" && key === lastKey && now - lastAt < COALESCE_MS;
+    lastKey = key;
+    lastAt = now;
+    if (merge) return;
+    const st = get();
+    set({ past: [...st.past.slice(-(HISTORY - 1)), snap(st)], future: [] });
+  };
+  const restore = (s: Snapshot) => ({
+    sets: s.sets,
+    currentSetId: s.sets.some((x) => x.id === s.currentSetId) ? s.currentSetId : s.sets[0].id,
+    currentSlide: s.currentSlide,
+    dirty: true,
+  });
+
+  /** Replace one set; records undo and marks the project dirty. */
+  const editSet = (id: string, fn: (s: PostSet) => PostSet, key?: string) => {
+    record(key);
     set((st) => ({ sets: st.sets.map((s) => (s.id === id ? fn(s) : s)), dirty: true }));
+  };
 
   const itemOf = (path: string) => get().library.find((i) => i.path === path);
 
@@ -166,6 +207,8 @@ export const useStore = create<State>((set, get) => {
     settingsOpen: false,
     toast: null,
     exp: { running: false, done: 0, total: 0, errors: [] },
+    past: [],
+    future: [],
 
     init: async () => {
       try {
@@ -213,6 +256,7 @@ export const useStore = create<State>((set, get) => {
 
     removeFromLibrary: (paths) => {
       const gone = new Set(paths);
+      record();
       set((s) => ({
         library: s.library.filter((i) => !gone.has(i.path)),
         picked: new Set([...s.picked].filter((p) => !gone.has(p))),
@@ -243,23 +287,27 @@ export const useStore = create<State>((set, get) => {
 
     newSet: (kind, paths = []) => {
       const s = makeSet(kind, get().sets, get().settings);
+      record();
       set((st) => ({ sets: [...st.sets, s], currentSetId: s.id, currentSlide: 0, dirty: true, view: "edit" }));
       if (paths.length) get().addSlides(s.id, paths);
     },
 
     selectSet: (id) => set({ currentSetId: id, currentSlide: 0 }),
-    renameSet: (id, name) => editSet(id, (s) => ({ ...s, name })),
+    renameSet: (id, name) => editSet(id, (s) => ({ ...s, name }), `rename:${id}`),
 
-    deleteSet: (id) =>
+    deleteSet: (id) => {
+      record();
       set((st) => {
         let sets = st.sets.filter((s) => s.id !== id);
         if (!sets.length) sets = [makeSet("carousel", [], st.settings)];
         const idx = st.sets.findIndex((s) => s.id === id);
         const currentSetId = st.currentSetId === id ? sets[Math.max(0, Math.min(idx, sets.length) - 1)]?.id ?? sets[0].id : st.currentSetId;
         return { sets, currentSetId, currentSlide: 0, dirty: true };
-      }),
+      });
+    },
 
-    duplicateSet: (id) =>
+    duplicateSet: (id) => {
+      record();
       set((st) => {
         const i = st.sets.findIndex((s) => s.id === id);
         if (i < 0) return {};
@@ -267,16 +315,19 @@ export const useStore = create<State>((set, get) => {
         const copy: PostSet = { ...src, id: uid(), name: `${src.name} copy`, slides: src.slides.map((sl) => ({ ...sl, id: uid() })) };
         const sets = [...st.sets.slice(0, i + 1), copy, ...st.sets.slice(i + 1)];
         return { sets, currentSetId: copy.id, currentSlide: 0, dirty: true };
-      }),
+      });
+    },
 
-    moveSet: (from, to) =>
+    moveSet: (from, to) => {
+      record();
       set((st) => {
         const sets = [...st.sets];
         const [m] = sets.splice(from, 1);
         if (!m) return {};
         sets.splice(Math.max(0, Math.min(to, sets.length)), 0, m);
         return { sets, dirty: true };
-      }),
+      });
+    },
 
     setSetPreset: (id, presetId) => {
       const presets = allPresets(get().settings);
@@ -293,7 +344,7 @@ export const useStore = create<State>((set, get) => {
       });
     },
 
-    setBorder: (id, patch) => editSet(id, (s) => ({ ...s, border: { ...s.border, ...patch } })),
+    setBorder: (id, patch) => editSet(id, (s) => ({ ...s, border: { ...s.border, ...patch } }), `border:${id}`),
 
     setPanoCount: (id, n) => {
       const presets = allPresets(get().settings);
@@ -323,7 +374,8 @@ export const useStore = create<State>((set, get) => {
       if (take.length < paths.length) get().notify(`Carousels hold up to ${CAROUSEL_LIMIT} slides — ${paths.length - take.length} not added.`);
       if (!take.length) return;
       const at = index === undefined ? s.slides.length : Math.max(0, Math.min(index, s.slides.length));
-      const fresh: Slide[] = take.map((path) => ({ id: uid(), path }));
+      const fit = get().settings.fitByDefault || undefined;
+      const fresh: Slide[] = take.map((path) => ({ id: uid(), path, fit }));
       editSet(setId, (x) => ({ ...x, slides: [...x.slides.slice(0, at), ...fresh, ...x.slides.slice(at)] }));
       set({ currentSetId: setId, currentSlide: at });
     },
@@ -352,12 +404,13 @@ export const useStore = create<State>((set, get) => {
       }),
     stepSlide: (d) => get().selectSlide(get().currentSlide + d),
 
-    patchSlide: (setId, slideId, patch) => editSet(setId, (s) => ({ ...s, slides: s.slides.map((sl) => (sl.id === slideId ? { ...sl, ...patch } : sl)) })),
+    patchSlide: (setId, slideId, patch) =>
+      editSet(setId, (s) => ({ ...s, slides: s.slides.map((sl) => (sl.id === slideId ? { ...sl, ...patch } : sl)) }), `slide:${slideId}:${Object.keys(patch).join(",")}`),
     setCrop: (setId, slideId, r) => get().patchSlide(setId, slideId, { crop: r ?? undefined }),
 
     newProject: () => {
       const s = makeSet("carousel", [], get().settings);
-      set({ library: [], picked: new Set(), sets: [s], currentSetId: s.id, currentSlide: 0, projectPath: null, dirty: false, view: "edit" });
+      set({ library: [], picked: new Set(), sets: [s], currentSetId: s.id, currentSlide: 0, projectPath: null, dirty: false, view: "edit", past: [], future: [] });
     },
 
     openProject: async (path) => {
@@ -367,12 +420,12 @@ export const useStore = create<State>((set, get) => {
       const sets: PostSet[] = raw.sets.map((s) => ({
         ...makeSet(s.kind ?? "carousel", [], fallback),
         ...s,
-        border: { ...fallback.border, ...(s.border ?? {}) },
+        border: normalizeBorder(s.border, fallback.border),
         slides: (s.slides ?? []).map((sl) => ({ ...sl, id: sl.id || uid() })),
       }));
       if (!sets.length) sets.push(makeSet("carousel", [], fallback));
       const paths = [...new Set([...(raw.library ?? []), ...sets.flatMap((s) => s.slides.map((sl) => sl.path))])];
-      set({ library: [], picked: new Set(), sets, currentSetId: sets.find((s) => s.id === raw.currentSetId)?.id ?? sets[0].id, currentSlide: 0, projectPath: path, view: "edit" });
+      set({ library: [], picked: new Set(), sets, currentSetId: sets.find((s) => s.id === raw.currentSetId)?.id ?? sets[0].id, currentSlide: 0, projectPath: path, view: "edit", past: [], future: [] });
       const found = new Set(await get().importPaths(paths));
       const missing = paths.filter((p) => !found.has(p));
       if (missing.length) {
@@ -390,6 +443,27 @@ export const useStore = create<State>((set, get) => {
     },
 
     setExp: (patch) => set((s) => ({ exp: { ...s.exp, ...patch } })),
+
+    undo: () => {
+      const st = get();
+      const prev = st.past[st.past.length - 1];
+      if (!prev) return;
+      lastKey = "";
+      set({ past: st.past.slice(0, -1), future: [snap(st), ...st.future].slice(0, HISTORY), ...restore(prev) });
+    },
+
+    redo: () => {
+      const st = get();
+      const next = st.future[0];
+      if (!next) return;
+      lastKey = "";
+      set({ future: st.future.slice(1), past: [...st.past, snap(st)].slice(-HISTORY), ...restore(next) });
+    },
+
+    saveBorderStyle: (name, border) => {
+      const st = get().settings;
+      get().update({ borderStyles: [...st.borderStyles, { id: uid(), name: name.trim() || `Style ${st.borderStyles.length + 1}`, border: { ...border } }] });
+    },
   };
 });
 
