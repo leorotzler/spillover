@@ -25,3 +25,6 @@ dist-ssr
 
 # dev-only sample images for the browser mock
 dev-samples/
+
+# original project brief (kept locally, not versioned)
+NEW_APP_BRIEF_instagram.md
