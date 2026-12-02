@@ -1,0 +1,457 @@
+pub mod imaging;
+
+use std::collections::HashSet;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::Instant;
+
+use imaging::{EncodeOptions, Format, Op};
+use rayon::prelude::*;
+use serde::{Deserialize, Serialize};
+use tauri::ipc::Channel;
+use tauri::{AppHandle, Manager, State};
+
+const PREVIEW_VERSION: u32 = 2;
+const THUMB_SIZE: u32 = 320;
+const PREVIEW_SIZE: u32 = 1600;
+
+#[derive(Default)]
+struct AppState {
+    cancel: Arc<AtomicBool>,
+}
+
+// ---------- scanning ----------
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ImageInfo {
+    path: String,
+    name: String,
+    width: u32,
+    height: u32,
+    bytes: u64,
+}
+
+fn collect(path: &Path, recursive: bool, out: &mut Vec<PathBuf>) {
+    if path.is_dir() {
+        let Ok(rd) = std::fs::read_dir(path) else { return };
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                if recursive {
+                    collect(&p, true, out);
+                }
+            } else if imaging::is_supported(&p) {
+                out.push(p);
+            }
+        }
+    } else if imaging::is_supported(path) {
+        out.push(path.to_path_buf());
+    }
+}
+
+/// Accepts folders and/or files; returns supported images with oriented dimensions.
+#[tauri::command]
+async fn scan_paths(paths: Vec<String>, recursive: bool) -> Result<Vec<ImageInfo>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut files = Vec::new();
+        for p in &paths {
+            collect(Path::new(p), recursive, &mut files);
+        }
+        files.sort();
+        files.dedup();
+        files
+            .par_iter()
+            .filter_map(|p| {
+                let (width, height) = imaging::oriented_dimensions(p).ok()?;
+                Some(ImageInfo {
+                    path: p.to_string_lossy().into_owned(),
+                    name: p.file_name()?.to_string_lossy().into_owned(),
+                    width,
+                    height,
+                    bytes: std::fs::metadata(p).map(|m| m.len()).unwrap_or(0),
+                })
+            })
+            .collect()
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+// ---------- previews ----------
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct PreviewEvent {
+    path: String,
+    thumb: Option<String>,
+    preview: Option<String>,
+    error: Option<String>,
+}
+
+fn cache_key(path: &Path, srgb: bool) -> String {
+    let mut h = DefaultHasher::new();
+    PREVIEW_VERSION.hash(&mut h);
+    srgb.hash(&mut h);
+    path.hash(&mut h);
+    if let Ok(m) = std::fs::metadata(path) {
+        m.len().hash(&mut h);
+        if let Ok(t) = m.modified() {
+            t.hash(&mut h);
+        }
+    }
+    format!("{:016x}", h.finish())
+}
+
+fn scaled(img: &image::DynamicImage, max: u32) -> Result<image::DynamicImage, String> {
+    let (w, h) = (img.width(), img.height());
+    let s = (max as f64 / w.max(h) as f64).min(1.0);
+    let out = (((w as f64 * s).round().max(1.0)) as u32, ((h as f64 * s).round().max(1.0)) as u32);
+    imaging::crop_resize(img, (0.0, 0.0, w as f64, h as f64), out)
+}
+
+fn make_previews(src: &Path, cache: &Path, srgb: bool) -> Result<(PathBuf, PathBuf), String> {
+    let key = cache_key(src, srgb);
+    for ext in ["jpg", "webp"] {
+        let (t, p) = (cache.join(format!("{key}_t.{ext}")), cache.join(format!("{key}_p.{ext}")));
+        if t.exists() && p.exists() {
+            return Ok((t, p));
+        }
+    }
+    let img = imaging::load_oriented(src, srgb)?;
+    // WebP keeps transparency; everything else is a JPEG.
+    let (fmt, ext) = if img.color().has_alpha() { (Format::Webp, "webp") } else { (Format::Jpg, "jpg") };
+    let opts = EncodeOptions { format: fmt, quality: 84, srgb };
+    let p = scaled(&img, PREVIEW_SIZE)?;
+    drop(img);
+    let t = scaled(&p, THUMB_SIZE)?;
+    let (thumb, preview) = (cache.join(format!("{key}_t.{ext}")), cache.join(format!("{key}_p.{ext}")));
+    imaging::save(&p, &opts, &preview)?;
+    imaging::save(&t, &opts, &thumb)?;
+    Ok((thumb, preview))
+}
+
+/// Generates (or reuses cached) thumbnails and previews in parallel, streaming each result.
+#[tauri::command]
+fn generate_previews(app: AppHandle, paths: Vec<String>, srgb: bool, on_event: Channel<PreviewEvent>) -> Result<(), String> {
+    let cache = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("previews");
+    std::fs::create_dir_all(&cache).map_err(|e| e.to_string())?;
+    std::thread::spawn(move || {
+        paths.par_iter().for_each(|p| {
+            let ev = match make_previews(Path::new(p), &cache, srgb) {
+                Ok((t, v)) => PreviewEvent {
+                    path: p.clone(),
+                    thumb: Some(t.to_string_lossy().into_owned()),
+                    preview: Some(v.to_string_lossy().into_owned()),
+                    error: None,
+                },
+                Err(e) => PreviewEvent { path: p.clone(), thumb: None, preview: None, error: Some(e) },
+            };
+            let _ = on_event.send(ev);
+        });
+    });
+    Ok(())
+}
+
+// ---------- export ----------
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ExportJob {
+    path: String,
+    op: Op,
+    /// One base file name (no extension) per output; panoramas have several.
+    names: Vec<String>,
+    /// Optional subfolder of the output folder (e.g. one per carousel).
+    subdir: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ExportRequest {
+    jobs: Vec<ExportJob>,
+    encode: EncodeOptions,
+    out_dir: String,
+    overwrite: bool,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct ExportProgress {
+    done: usize,
+    total: usize,
+    path: String,
+    outputs: Vec<String>,
+    error: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ExportSummary {
+    total: usize,
+    succeeded: usize,
+    failed: usize,
+    files: usize,
+    cancelled: bool,
+    millis: u128,
+    first_output: Option<String>,
+}
+
+fn sanitize(s: &str) -> String {
+    s.chars()
+        .map(|c| if matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') || c.is_control() { '_' } else { c })
+        .collect::<String>()
+        .trim()
+        .trim_end_matches('.')
+        .to_string()
+}
+
+/// Build unique destination paths up front (sequentially) so parallel workers never collide,
+/// and never let an export overwrite one of its own sources.
+fn plan_outputs(req: &ExportRequest) -> Vec<Vec<PathBuf>> {
+    let out_dir = Path::new(&req.out_dir);
+    let ext = req.encode.format.ext();
+    let key = |p: &Path| p.to_string_lossy().replace('\\', "/").to_lowercase();
+    let sources: HashSet<String> = req.jobs.iter().map(|j| key(Path::new(&j.path))).collect();
+    let mut used: HashSet<String> = HashSet::new();
+    req.jobs
+        .iter()
+        .map(|j| {
+            let dir = match j.subdir.as_deref().map(sanitize).filter(|s| !s.is_empty()) {
+                Some(sub) => out_dir.join(sub),
+                None => out_dir.to_path_buf(),
+            };
+            let stem = Path::new(&j.path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "image".into());
+            (0..j.op.outputs())
+                .map(|i| {
+                    let base = j.names.get(i).map(|n| sanitize(n)).filter(|n| !n.is_empty()).unwrap_or_else(|| format!("{stem}_{:02}", i + 1));
+                    let mut n = 1;
+                    loop {
+                        let file = if n == 1 { format!("{base}.{ext}") } else { format!("{base}_{n}.{ext}") };
+                        let p = dir.join(&file);
+                        let k = key(&p);
+                        let taken = used.contains(&k) || sources.contains(&k) || (!req.overwrite && p.exists());
+                        if !taken {
+                            used.insert(k);
+                            break p;
+                        }
+                        n += 1;
+                    }
+                })
+                .collect()
+        })
+        .collect()
+}
+
+#[tauri::command]
+async fn export(state: State<'_, AppState>, req: ExportRequest, on_progress: Channel<ExportProgress>) -> Result<ExportSummary, String> {
+    std::fs::create_dir_all(&req.out_dir).map_err(|e| format!("Cannot create output folder: {e}"))?;
+    let cancel = state.cancel.clone();
+    cancel.store(false, Ordering::SeqCst);
+    tauri::async_runtime::spawn_blocking(move || {
+        let start = Instant::now();
+        let outputs = plan_outputs(&req);
+        let total = req.jobs.len();
+        let done = AtomicUsize::new(0);
+        let ok = AtomicUsize::new(0);
+        let files = AtomicUsize::new(0);
+        req.jobs.par_iter().zip(outputs.par_iter()).for_each(|(job, outs)| {
+            if cancel.load(Ordering::Relaxed) {
+                return;
+            }
+            let res = imaging::process(Path::new(&job.path), outs, &job.op, &req.encode);
+            if res.is_ok() {
+                ok.fetch_add(1, Ordering::Relaxed);
+                files.fetch_add(outs.len(), Ordering::Relaxed);
+            }
+            let d = done.fetch_add(1, Ordering::Relaxed) + 1;
+            let _ = on_progress.send(ExportProgress {
+                done: d,
+                total,
+                path: job.path.clone(),
+                outputs: if res.is_ok() { outs.iter().map(|p| p.to_string_lossy().into_owned()).collect() } else { vec![] },
+                error: res.err(),
+            });
+        });
+        let succeeded = ok.load(Ordering::Relaxed);
+        let finished = done.load(Ordering::Relaxed);
+        ExportSummary {
+            total,
+            succeeded,
+            failed: finished - succeeded,
+            files: files.load(Ordering::Relaxed),
+            cancelled: cancel.load(Ordering::Relaxed),
+            millis: start.elapsed().as_millis(),
+            first_output: outputs.first().and_then(|o| o.first()).map(|p| p.to_string_lossy().into_owned()),
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn cancel_export(state: State<'_, AppState>) {
+    state.cancel.store(true, Ordering::SeqCst);
+}
+
+// ---------- settings, projects & misc ----------
+
+fn write_json_atomic(p: &Path, value: &serde_json::Value) -> Result<(), String> {
+    if let Some(dir) = p.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let mut tmp = p.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = PathBuf::from(tmp);
+    std::fs::write(&tmp, serde_json::to_vec_pretty(value).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, p).map_err(|e| e.to_string())
+}
+
+fn settings_path(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(app.path().app_config_dir().map_err(|e| e.to_string())?.join("settings.json"))
+}
+
+#[tauri::command]
+fn load_settings(app: AppHandle) -> Result<serde_json::Value, String> {
+    match std::fs::read_to_string(settings_path(&app)?) {
+        Ok(s) => serde_json::from_str(&s).map_err(|e| e.to_string()),
+        Err(_) => Ok(serde_json::Value::Null),
+    }
+}
+
+#[tauri::command]
+fn save_settings(app: AppHandle, settings: serde_json::Value) -> Result<(), String> {
+    write_json_atomic(&settings_path(&app)?, &settings)
+}
+
+#[tauri::command]
+fn save_project(path: String, project: serde_json::Value) -> Result<(), String> {
+    write_json_atomic(Path::new(&path), &project)
+}
+
+#[tauri::command]
+fn load_project(path: String) -> Result<serde_json::Value, String> {
+    let s = std::fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))?;
+    serde_json::from_str(&s).map_err(|e| format!("Not a valid project file: {e}"))
+}
+
+/// Show a file (selected) or folder in Explorer / Finder.
+#[tauri::command]
+fn reveal_path(path: String) -> Result<(), String> {
+    let p = Path::new(&path);
+    #[cfg(target_os = "windows")]
+    let mut cmd = {
+        let mut c = std::process::Command::new("explorer");
+        if p.is_file() {
+            c.arg(format!("/select,{}", p.display()));
+        } else {
+            c.arg(p);
+        }
+        c
+    };
+    #[cfg(target_os = "macos")]
+    let mut cmd = {
+        let mut c = std::process::Command::new("open");
+        if p.is_file() {
+            c.arg("-R");
+        }
+        c.arg(p);
+        c
+    };
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    let mut cmd = {
+        let mut c = std::process::Command::new("xdg-open");
+        c.arg(if p.is_file() { p.parent().unwrap_or(p) } else { p });
+        c
+    };
+    cmd.spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .manage(AppState::default())
+        .invoke_handler(tauri::generate_handler![
+            scan_paths,
+            generate_previews,
+            export,
+            cancel_export,
+            load_settings,
+            save_settings,
+            save_project,
+            load_project,
+            reveal_path
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn job(path: &str, names: &[&str], op: Op, subdir: Option<&str>) -> ExportJob {
+        ExportJob { path: path.into(), op, names: names.iter().map(|s| s.to_string()).collect(), subdir: subdir.map(Into::into) }
+    }
+
+    fn crop() -> Op {
+        Op::Crop { crop: None, width: 1080, height: 1350 }
+    }
+
+    fn req(jobs: Vec<ExportJob>, out_dir: &str) -> ExportRequest {
+        ExportRequest { jobs, encode: EncodeOptions { format: Format::Jpg, quality: 90, srgb: true }, out_dir: out_dir.into(), overwrite: true }
+    }
+
+    fn names(r: &ExportRequest) -> Vec<String> {
+        plan_outputs(r).into_iter().flatten().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect()
+    }
+
+    #[test]
+    fn carousel_names_are_numbered_and_unique() {
+        let r = req(vec![job("C:/in/a.jpg", &["01_a"], crop(), None), job("C:/in/a.jpg", &["01_a"], crop(), None), job("C:/in/b.png", &["02_b"], crop(), None)], "C:/out");
+        assert_eq!(names(&r), vec!["01_a.jpg", "01_a_2.jpg", "02_b.jpg"]);
+    }
+
+    #[test]
+    fn panorama_gets_one_name_per_tile() {
+        let op = Op::Panorama { crop: None, count: 3, width: 1080, height: 1350 };
+        let r = req(vec![job("C:/in/wide.jpg", &["pano_01", "pano_02", "pano_03"], op, Some("Pano"))], "C:/out");
+        let out = plan_outputs(&r);
+        assert_eq!(out[0].len(), 3);
+        assert!(out[0][2].ends_with("Pano/pano_03.jpg"));
+    }
+
+    #[test]
+    fn missing_names_fall_back_to_stem() {
+        let op = Op::Panorama { crop: None, count: 2, width: 10, height: 10 };
+        let r = req(vec![job("C:/in/wide.jpg", &[], op, None)], "C:/out");
+        assert_eq!(names(&r), vec!["wide_01.jpg", "wide_02.jpg"]);
+    }
+
+    #[test]
+    fn never_overwrites_a_source() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("a.jpg");
+        std::fs::write(&src, b"x").unwrap();
+        let d = dir.path().to_string_lossy().to_string();
+        let r = req(vec![job(&src.to_string_lossy(), &["a"], crop(), None)], &d);
+        assert_eq!(names(&r), vec!["a_2.jpg"]);
+    }
+
+    #[test]
+    fn subdirs_are_sanitized() {
+        let r = req(vec![job("C:/in/a.jpg", &["x"], crop(), Some("Trip: day/1"))], "C:/out");
+        assert!(plan_outputs(&r)[0][0].ends_with("Trip_ day_1/x.jpg"));
+    }
+
+    #[test]
+    fn op_json_shape() {
+        let op: Op = serde_json::from_str(r#"{"kind":"fit","width":1080,"height":1350,"padding":0.05,"color":[255,255,255]}"#).unwrap();
+        assert!(matches!(op, Op::Fit { width: 1080, .. }));
+        let op: Op = serde_json::from_str(r#"{"kind":"panorama","crop":{"x":0,"y":0,"w":1,"h":0.5},"count":3,"width":1080,"height":1350}"#).unwrap();
+        assert_eq!(op.outputs(), 3);
+    }
+}

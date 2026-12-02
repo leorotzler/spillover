@@ -1,0 +1,59 @@
+/**
+ * Dev-only: fake Tauri backend so the UI can be developed and checked in a plain browser
+ * (`npm run dev`, open http://localhost:1420). Never loaded inside the real app or in builds.
+ */
+import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
+
+const SAMPLES: [string, number, number][] = [
+  ["beach_portrait.jpg", 1200, 1600],
+  ["forest_portrait.jpg", 1200, 1600],
+  ["city_portrait.jpg", 1125, 1500],
+  ["lake_landscape.jpg", 1600, 1067],
+  ["dunes_landscape.jpg", 1600, 900],
+  ["cafe_square.jpg", 1400, 1400],
+  ["mountains_pano.jpg", 3600, 1000],
+  ["logo_alpha.png", 1000, 1000],
+];
+const url = (name: string) => `${location.origin}/dev-samples/${name}`;
+
+type Chan<T> = { onmessage: (m: T) => void };
+
+export function installMock() {
+  mockWindows("main");
+  mockIPC(
+    async (cmd, args) => {
+      const a = (args ?? {}) as Record<string, unknown>;
+      switch (cmd) {
+        case "load_settings":
+          return JSON.parse(localStorage.getItem("spillover-dev-settings") ?? "null");
+        case "save_settings":
+          localStorage.setItem("spillover-dev-settings", JSON.stringify(a.settings));
+          return null;
+        case "scan_paths":
+          return SAMPLES.map(([name, width, height]) => ({ path: url(name), name, width, height, bytes: 1 }));
+        case "generate_previews": {
+          const ch = a.onEvent as Chan<unknown>;
+          (a.paths as string[]).forEach((p, i) => setTimeout(() => ch.onmessage({ path: p, thumb: p, preview: p }), 80 * i));
+          return null;
+        }
+        case "export": {
+          const req = a.req as { jobs: { path: string; names: string[] }[] };
+          const ch = a.onProgress as Chan<unknown>;
+          req.jobs.forEach((j, i) => setTimeout(() => ch.onmessage({ done: i + 1, total: req.jobs.length, path: j.path, outputs: j.names }), 60 * i));
+          console.log("[mock export]", req);
+          await new Promise((r) => setTimeout(r, 60 * req.jobs.length + 20));
+          return { total: req.jobs.length, succeeded: req.jobs.length, failed: 0, files: req.jobs.reduce((n, j) => n + j.names.length, 0), cancelled: false, millis: 420, firstOutput: null };
+        }
+        case "plugin:dialog|open":
+          return (a.options as { directory?: boolean })?.directory ? "C:/dev/folder" : SAMPLES.map(([n]) => url(n));
+        case "plugin:dialog|ask":
+          return true;
+        default:
+          return null;
+      }
+    },
+    { shouldMockEvents: true },
+  );
+  // Sample "paths" are already URLs.
+  (window as unknown as { __TAURI_INTERNALS__: { convertFileSrc: (p: string) => string } }).__TAURI_INTERNALS__.convertFileSrc = (p) => p;
+}
