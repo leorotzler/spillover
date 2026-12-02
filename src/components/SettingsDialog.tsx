@@ -32,7 +32,9 @@ export function SettingsDialog() {
     <div className="modal-back" onPointerDown={(e) => e.target === e.currentTarget && setSettingsOpen(false)}>
       <div className="modal" role="dialog" aria-label="Settings">
         <div className="panel-title">
-          <h2>Settings</h2>
+          <h2>
+            Settings <span className="muted small app-version">Spillover v{__APP_VERSION__}</span>
+          </h2>
           <button className="icon" onClick={() => setSettingsOpen(false)} title="Close (Esc)">
             ✕
           </button>

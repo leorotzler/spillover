@@ -90,6 +90,17 @@ The app is unsigned. The first time you open it: right-click → Open, or run
 
 `tauri build` refuses to run when the npm `@tauri-apps/*` packages and the Rust crates differ in major.minor. They're pinned to match (`@tauri-apps/api ~2.12`, `plugin-dialog ~2.8`, `cli ~2.12` ↔ `tauri 2.12`, `tauri-plugin-dialog 2.8` in `Cargo.lock`). Keep `Cargo.lock` and `package-lock.json` when copying to the Mac. When upgrading, move both sides together (`cargo tree -i tauri` shows the crate version).
 
+## Versions and releases
+
+The version lives in `package.json` (Tauri reads it from there; `src-tauri/Cargo.toml` is kept in sync). Changes are listed in [CHANGELOG.md](CHANGELOG.md): add a line under **Unreleased** with each user-visible change. To release:
+
+```
+npm run release -- patch        # or minor, major, or an exact 1.2.3
+git push && git push origin v0.1.1
+```
+
+The script needs a clean working tree and at least one Unreleased entry. It bumps the version in `package.json`, `package-lock.json`, `Cargo.toml` and `Cargo.lock`, dates the changelog section, commits `Release vX.Y.Z` and tags `vX.Y.Z`. It doesn't push. Then build as below; installer names carry the version.
+
 ## Layout
 
 ```

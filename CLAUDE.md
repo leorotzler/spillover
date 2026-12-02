@@ -85,6 +85,8 @@ src/
     ExportPanel.tsx     Output folder, format, quality, naming, export buttons, progress
     PhonePreview.tsx    Instagram-style phone frame (PhonePreview) and profile grid (GridPreview)
     SettingsDialog.tsx  Theme, sRGB, import recursion, default size, custom presets
+scripts/release.mjs     `npm run release`: bump version, date CHANGELOG, commit + tag
+CHANGELOG.md            Keep a Changelog; add entries under [Unreleased]
 assets/icon-1024.png    Source icon
 dev-samples/            (gitignored) sample images for the browser mock
 ```
@@ -117,6 +119,8 @@ dev-samples/            (gitignored) sample images for the browser mock
 - Zustand selectors must return stable values (no new objects/arrays per call), or React loops. Don't put `useStore.getState()` in effect deps.
 - Styling: only CSS variables from `App.css`. Mono font, black/white base, accents `--accent #57cc99` and `--accent-2 #80ed99`. Text on an accent fill uses `--on-accent`; accent-colored text uses `--accent-ink` (darker in light mode for contrast). Dark is the default; light comes from `prefers-color-scheme` or `data-theme="light"` on `<html>`.
 - **Version pinning:** `tauri build` fails if the npm `@tauri-apps/*` and Rust crates differ in major.minor. Currently npm `@tauri-apps/api ~2.12`, `plugin-dialog ~2.8`, `cli ~2.12` ↔ crates `tauri 2.12.x`, `tauri-plugin-dialog 2.8.x` (pinned by `Cargo.lock`). Upgrade both sides together; check with `cargo tree -i tauri`.
+- **Versioning:** SemVer, tags `vX.Y.Z`. `package.json` is the single source: `tauri.conf.json` has `"version": "../package.json"`, Vite injects `__APP_VERSION__` (declared in `vite-env.d.ts`, shown in Settings), and `Cargo.toml` is synced by `scripts/release.mjs`. Don't edit versions by hand; use `npm run release`. The `.spillover` project `version: 1` is the file-format version, unrelated.
+- **Changelog:** every user-visible change adds a line under `## [Unreleased]` in `CHANGELOG.md` (Added / Changed / Fixed / Removed) in the same commit.
 - Bundle identifier `ch.spillover.desktop` (don't end it in `.app`; changing it moves where settings are stored).
 - Testing: don't drive native file dialogs with computer use. Use `cargo test`, the dev-only "dev: path" input in the toolbar (`npm run tauri dev`), or the browser mock.
 
@@ -128,6 +132,7 @@ npm run tauri dev               # run the app with hot reload
 npm run dev                     # UI only in a browser at http://localhost:1420 with devmock (needs dev-samples/)
 npx tsc --noEmit                # type-check frontend
 cd src-tauri && cargo test      # Rust unit tests
+npm run release -- patch        # bump version (or minor/major/X.Y.Z), date CHANGELOG, commit + tag; no push
 npm run tauri build             # Windows: NSIS + MSI in src-tauri/target/release/bundle/
 npm run tauri build -- --target universal-apple-darwin   # macOS (on a Mac): .app + .dmg
 cd src-tauri && cargo run --release --example bench -- <in_dir> <out_dir> [jpg|png|webp]
