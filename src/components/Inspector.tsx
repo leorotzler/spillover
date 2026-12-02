@@ -6,6 +6,7 @@ import { create } from "zustand";
 import { allPresets, cropOrDefault, flipSlide, frameRatio, presetOfSlide, turnSlide, useCurrent, useLibraryMap, useStore } from "../store";
 import { CAROUSEL_LIMIT, KIND_LABELS, type Slide } from "../types";
 import { BorderControls } from "./BorderControls";
+import { AltField, CaptionField, ExifLine, FilmFields } from "./CaptionPanel";
 import { confirmDeleteSet } from "./SetList";
 
 /** True while the straighten slider is held: the editor shows a fine grid. */
@@ -185,6 +186,19 @@ export function Inspector() {
         </>
       )}
 
+      <div className="divider" />
+      <div className="panel-title">
+        <h3>Shot on</h3>
+      </div>
+      <FilmFields set={set} item={item} />
+      <span className="hint">For border text ({"{film}"}, {"{camera}"}, …). Camera and lens fall back to the photo's EXIF.</span>
+
+      <div className="divider" />
+      <div className="panel-title">
+        <h3>Caption</h3>
+      </div>
+      <CaptionField set={set} />
+
       {slide && item && (
         <>
           <div className="divider" />
@@ -212,6 +226,7 @@ export function Inspector() {
               {slidePreset.width}×{slidePreset.height}
             </b>
           </div>
+          <ExifLine item={item} />
           {upscaled && <span className="hint warn">Crop is narrower than {needW} px, so it will be enlarged. Zoom out for a sharper result.</span>}
 
           <ScanTools setId={set.id} slide={slide} />
@@ -256,6 +271,14 @@ export function Inspector() {
               )}
             </>
           )}
+
+          <label className="check" title="Film, camera or lens differ for this slide">
+            <input type="checkbox" checked={!!slide.film} onChange={(e) => patchSlide(set.id, slide.id, { film: e.target.checked ? {} : undefined })} />
+            <span>Own film / camera for this slide</span>
+          </label>
+          {slide.film && <FilmFields set={set} slide={slide} item={item} />}
+
+          <AltField set={set} slide={slide} />
 
           {!slide.fit && (
             <button onClick={() => setCrop(set.id, slide.id, null)} disabled={!slide.crop}>

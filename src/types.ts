@@ -44,6 +44,8 @@ export interface ImageItem {
   thumb?: string;
   preview?: string;
   error?: string;
+  /** Camera data read at import (digital photos). */
+  exif?: ExifInfo;
   /** Set by `viewItem` when a slide rotates/flips/straightens it: width/height are then the transformed size. */
   xf?: Xf;
 }
@@ -59,6 +61,37 @@ export interface Xf {
 
 export type Rotation = 0 | 90 | 180 | 270;
 
+/** Mirrors Rust `meta::ExifInfo` (already formatted for display). */
+export interface ExifInfo {
+  camera?: string | null;
+  lens?: string | null;
+  focal?: string | null;
+  fNumber?: string | null;
+  shutter?: string | null;
+  iso?: number | null;
+  date?: string | null;
+}
+
+/** What the photo was shot on; typed in for film, prefilled from EXIF for digital. */
+export interface Film {
+  stock: string;
+  camera: string;
+  lens: string;
+  notes: string;
+}
+
+/** One line of text in the border. `template` uses the tokens in `TEXT_TOKENS` (meta.ts). */
+export interface BorderText {
+  template: string;
+  /** Font size (em) as a fraction of the frame's shorter side. */
+  size: number;
+  color: string;
+  /** 0 = photo's left edge, 0.5 = centered, 1 = right edge. */
+  align: number;
+  /** Top border instead of bottom. */
+  top: boolean;
+}
+
 export interface Slide {
   id: string;
   path: string;
@@ -73,6 +106,10 @@ export interface Slide {
   rotate?: Rotation;
   flipH?: boolean;
   straighten?: number;
+  /** Per-slide film/camera info (merged over the set's). */
+  film?: Partial<Film>;
+  /** Alt text for accessibility (paste into Instagram's advanced settings). */
+  alt?: string;
 }
 
 export type BorderLayout = "uniform" | "gallery" | "polaroid" | "custom";
@@ -94,6 +131,8 @@ export interface Border {
   radius: number;
   /** Set level: show every photo in the set at the same size. */
   equalSize: boolean;
+  /** Text in the border (film stock, camera, …). */
+  text: BorderText | null;
 }
 
 export interface BorderStyle {
@@ -112,6 +151,9 @@ export interface PostSet {
   border: Border;
   /** Panorama: number of tiles. */
   panoCount: number;
+  film?: Partial<Film>;
+  /** Instagram caption incl. hashtags. */
+  caption?: string;
 }
 
 export interface Settings {
@@ -134,6 +176,8 @@ export interface Settings {
   fitByDefault: boolean;
   borderStyles: BorderStyle[];
   handle: string;
+  /** Write the caption and alt texts to a .txt file next to the exported images. */
+  writeCaption: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -153,6 +197,7 @@ export const DEFAULT_SETTINGS: Settings = {
   fitByDefault: true,
   borderStyles: [],
   handle: "your.handle",
+  writeCaption: true,
 };
 
 export const KIND_LABELS: Record<SetKind, string> = {

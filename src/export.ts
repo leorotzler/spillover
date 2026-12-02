@@ -30,7 +30,7 @@ export function buildJobs(sets: PostSet[], library: Map<string, ImageItem>, pres
         op = { kind: "panorama", crop: slide.crop ?? null, count: set.panoCount, width: p.width, height: p.height };
         names = Array.from({ length: set.panoCount }, (_, k) => fileName(settings.pattern, { ...tokens, n: k + 1 }));
       } else {
-        const fit = fitSpecFor(set, slide, library, presets);
+        const fit = fitSpecFor(set, slide, library, presets, settings.handle);
         op = fit
           ? { kind: "fit", width: p.width, height: p.height, border: borderSpec({ ...fit, longEdge }) }
           : { kind: "crop", crop: slide.crop ?? null, width: p.width, height: p.height };

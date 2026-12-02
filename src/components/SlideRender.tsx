@@ -1,5 +1,5 @@
 import { fileSrc } from "../api";
-import { type FitSpec, fitLayout } from "../border";
+import { type FitSpec, fitLayout, fitText } from "../border";
 import { defaultCrop } from "../crop";
 import type { CSSProperties } from "react";
 import type { ImageItem, Rect } from "../types";
@@ -45,6 +45,27 @@ interface Props {
   hi?: boolean;
 }
 
+/** Border text, laid out like Rust `border::text_layout` (same font, line height and band). */
+function BorderTextLine({ text, t, box, ratio }: { text: string; t: NonNullable<FitSpec["border"]["text"]>; box: { x: number; y: number; w: number; h: number }; ratio: number }) {
+  const l = fitText(box, ratio, t);
+  return (
+    <div
+      className="fit-text"
+      style={{
+        left: `${box.x * 100}%`,
+        width: `${box.w * 100}%`,
+        top: `${l.top * 100}%`,
+        height: `${l.height * 100}%`,
+        justifyContent: t.align <= 0.25 ? "flex-start" : t.align >= 0.75 ? "flex-end" : "center",
+        fontSize: `calc(${l.em} * var(--short))`,
+        color: t.color,
+      }}
+    >
+      <span>{text}</span>
+    </div>
+  );
+}
+
 /** Renders a slide exactly as it will be exported, filling its parent box (which sets the aspect ratio). `item` comes from `viewItem`. */
 export function SlideRender({ item, rect, ratio, fit, hi }: Props) {
   const src = fileSrc(hi ? (item?.preview ?? item?.thumb) : (item?.thumb ?? item?.preview));
@@ -69,6 +90,7 @@ export function SlideRender({ item, rect, ratio, fit, hi }: Props) {
         >
           <XfImg item={item} src={src} />
         </div>
+        {b.text && fit.text && <BorderTextLine text={fit.text} t={b.text} box={box} ratio={ratio} />}
       </div>
     );
   }

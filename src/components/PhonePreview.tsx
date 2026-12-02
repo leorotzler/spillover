@@ -13,7 +13,7 @@ interface Frame {
 }
 
 /** The images Instagram would show for a set, in order (panoramas are expanded into tiles). */
-function framesOf(set: PostSet, lib: Map<string, ImageItem>, presets: Preset[], only?: Slide): Frame[] {
+function framesOf(set: PostSet, lib: Map<string, ImageItem>, presets: Preset[], handle: string, only?: Slide): Frame[] {
   if (set.kind === "panorama") {
     const slide = set.slides[0];
     const item = slide && lib.get(slide.path);
@@ -26,7 +26,7 @@ function framesOf(set: PostSet, lib: Map<string, ImageItem>, presets: Preset[], 
   return slides.map((sl) => {
     const p = presetOfSlide(set, sl, presets);
     const it = lib.get(sl.path);
-    return { item: it && viewItem(it, sl), rect: sl.crop, ratio: p.width / p.height, fit: fitSpecFor(set, sl, lib, presets) };
+    return { item: it && viewItem(it, sl), rect: sl.crop, ratio: p.width / p.height, fit: fitSpecFor(set, sl, lib, presets, handle) };
   });
 }
 
@@ -52,7 +52,7 @@ export function PhonePreview() {
   const presets = allPresets(settings);
 
   // Singles are separate posts: show the selected one. Carousels and panoramas swipe.
-  const frames = framesOf(set, lib, presets, set.kind === "singles" ? slide : undefined);
+  const frames = framesOf(set, lib, presets, settings.handle, set.kind === "singles" ? slide : undefined);
   const count = frames.length;
   const pos = set.kind === "singles" ? 0 : Math.max(0, Math.min(index, count - 1));
   // Instagram sizes the whole carousel by the first slide.
@@ -148,11 +148,11 @@ export function GridPreview() {
   for (const set of sets) {
     if (set.kind === "singles") {
       set.slides.forEach((sl, i) => {
-        const [frame] = framesOf(set, lib, presets, sl);
+        const [frame] = framesOf(set, lib, presets, settings.handle, sl);
         if (frame) posts.push({ key: sl.id, setId: set.id, slideIndex: i, frame, multi: false });
       });
     } else {
-      const frames = framesOf(set, lib, presets);
+      const frames = framesOf(set, lib, presets, settings.handle);
       if (frames[0]) posts.push({ key: set.id, setId: set.id, slideIndex: 0, frame: frames[0], multi: frames.length > 1 });
     }
   }

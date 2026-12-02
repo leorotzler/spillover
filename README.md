@@ -6,6 +6,8 @@ Desktop app (Windows + macOS) that prepares images for Instagram:
 - **Posts**: single images, each with its own size.
 - **Panorama**: one wide image split into N slides that line up edge to edge.
 - **Fit + border**: put the whole image on a border instead of cropping it. Even, Gallery (deeper bottom), Polaroid or custom sides; photo position; keyline; rounded corners; same photo size on every slide; colors from the photo (eyedropper or palette); per-slide override; saved border styles.
+- **Border text**: film stock, camera, lens, exposure, date or your handle in the border (e.g. `{film} · {camera}`), from what you type or the photo's EXIF.
+- **Captions & alt text**: caption with character and hashtag counters, copy button, alt text per slide, and an optional caption.txt next to the exported files.
 - **Scan tools**: rotate 90°, mirror, and straighten ±10° per slide.
 - **Undo / redo** for everything you do to sets.
 - **Phone & grid preview**: swipe through a carousel in an Instagram-style frame, and see the 3:4 profile-grid crop.

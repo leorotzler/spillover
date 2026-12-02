@@ -69,6 +69,8 @@ export const loadSettings = () => invoke<Partial<Settings> | null>("load_setting
 export const saveSettings = (settings: Settings) => invoke<void>("save_settings", { settings });
 export const saveProject = (path: string, project: unknown) => invoke<void>("save_project", { path, project });
 export const loadProject = (path: string) => invoke<unknown>("load_project", { path });
+export const writeTextFile = (outDir: string, subdir: string | null, name: string, text: string) =>
+  invoke<string>("write_text_file", { outDir, subdir, name, text });
 export const revealPath = (path: string) => invoke<void>("reveal_path", { path });
 
 export type Rgb = [number, number, number];

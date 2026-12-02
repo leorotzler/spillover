@@ -6,6 +6,7 @@ use image::{DynamicImage, Rgb, RgbImage};
 use serde::{Deserialize, Serialize};
 
 use crate::imaging::{crop_resize, to_rgb_on};
+use crate::text;
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -19,7 +20,25 @@ fn center() -> [f64; 2] {
     [0.5, 0.5]
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+/// One line of text in the border below (or above) the photo. Tokens are already expanded by the frontend.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BorderText {
+    pub text: String,
+    /// Font size (em) as a fraction of the frame's shorter side; shrunk to fit a thin border.
+    pub size: f64,
+    pub color: [u8; 3],
+    /// 0 = aligned with the photo's left edge, 0.5 = centered under it, 1 = right edge.
+    pub align: f64,
+    /// In the top border instead of the bottom one.
+    #[serde(default)]
+    pub top: bool,
+}
+
+/// Line height of border text in em ((ascent − descent) / em of JetBrains Mono); `fitText` in TS uses the same.
+pub const TEXT_LINE: f64 = 1.32;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BorderSpec {
     pub color: [u8; 3],
@@ -37,11 +56,13 @@ pub struct BorderSpec {
     /// so every slide in a carousel shows its photo at the same "print size".
     #[serde(default)]
     pub long_edge: Option<f64>,
+    #[serde(default)]
+    pub text: Option<BorderText>,
 }
 
 impl BorderSpec {
     pub fn uniform(color: [u8; 3], padding: f64) -> Self {
-        BorderSpec { color, sides: [padding; 4], align: center(), keyline: None, radius: 0.0, long_edge: None }
+        BorderSpec { color, sides: [padding; 4], align: center(), keyline: None, radius: 0.0, long_edge: None, text: None }
     }
 }
 
@@ -121,7 +142,36 @@ pub fn fit_into(src: &DynamicImage, w: u32, h: u32, b: &BorderSpec) -> Result<Dy
             }
         }
     }
+    if let Some(t) = b.text.as_ref() {
+        draw_text(&mut canvas, t, (x, y, fw, fh));
+    }
     Ok(DynamicImage::ImageRgb8(canvas))
+}
+
+/// Font size (em px) and baseline for border text: centered vertically in the band between the photo
+/// and the frame edge, shrunk so the line box fits the band. `None` when there is no room.
+pub fn text_layout(t: &BorderText, w: u32, h: u32, photo: (u32, u32, u32, u32)) -> Option<(f64, f64, f64)> {
+    let short = w.min(h) as f64;
+    let (x, y, fw, fh) = (photo.0 as f64, photo.1 as f64, photo.2 as f64, photo.3 as f64);
+    let (band0, band1) = if t.top { (0.0, y) } else { (y + fh, h as f64) };
+    let band = band1 - band0;
+    let em = (t.size.clamp(0.0, 0.2) * short).min(band / TEXT_LINE);
+    if t.text.trim().is_empty() || em < 4.0 {
+        return None;
+    }
+    let (tw, asc, desc) = text::measure(&t.text, em);
+    let mut left = x + (fw - tw) * t.align.clamp(0.0, 1.0);
+    if tw < w as f64 {
+        left = left.clamp(0.0, w as f64 - tw);
+    }
+    let baseline = band0 + (band - (asc + desc)) / 2.0 + asc;
+    Some((em, left, baseline))
+}
+
+fn draw_text(canvas: &mut RgbImage, t: &BorderText, photo: (u32, u32, u32, u32)) {
+    if let Some((em, left, baseline)) = text_layout(t, canvas.width(), canvas.height(), photo) {
+        text::draw(canvas, &t.text, em, left, baseline, t.color);
+    }
 }
 
 /// Colors taken from a photo, for "border color from photo".
@@ -237,7 +287,7 @@ mod tests {
         // Thicker bottom: area is 80×65, a square image becomes 65×65 sitting on the top border.
         let b = spec([0.1, 0.1, 0.25, 0.1]);
         assert_eq!(fit_layout(100, 100, 100, 100, &b), (18, 10, 65, 65));
-        let left = BorderSpec { align: [0.0, 0.0], ..b };
+        let left = BorderSpec { align: [0.0, 0.0], ..b.clone() };
         assert_eq!(fit_layout(100, 100, 100, 100, &left).0, 10);
         let right = BorderSpec { align: [1.0, 1.0], ..b };
         assert_eq!(fit_layout(100, 100, 100, 100, &right).0, 25);
@@ -251,6 +301,38 @@ mod tests {
         let (_, _, pw, ph) = fit_layout(100, 200, 100, 125, &b);
         assert_eq!((lw, lh), (100, 50));
         assert_eq!((pw, ph), (50, 100), "portrait shrinks to the same long edge");
+    }
+
+    #[test]
+    fn border_text_json_from_frontend() {
+        let b: BorderSpec = serde_json::from_str(
+            r#"{"color":[255,255,255],"sides":[0.04,0.04,0.16,0.04],"align":[0.5,0.5],"keyline":null,"radius":0,"longEdge":null,
+               "text":{"text":"Portra 400","size":0.02,"color":[0,0,0],"align":0,"top":false}}"#,
+        )
+        .unwrap();
+        assert_eq!(b.text.unwrap().text, "Portra 400");
+    }
+
+    #[test]
+    fn border_text_stays_in_the_border() {
+        // Polaroid-like: thick bottom band; black text must land only in that band, never on the photo.
+        let src = DynamicImage::ImageRgb8(RgbImage::from_pixel(100, 100, RED));
+        let text = BorderText { text: "Portra 400 · M6".into(), size: 0.04, color: [0, 0, 0], align: 0.0, top: false };
+        let b = BorderSpec { text: Some(text.clone()), ..spec([0.05, 0.05, 0.25, 0.05]) };
+        let (x, y, fw, fh) = fit_layout(100, 100, 400, 400, &b);
+        let out = fit_into(&src, 400, 400, &b).unwrap().to_rgb8();
+        let ink: Vec<_> = out.enumerate_pixels().filter(|(_, _, p)| p.0[1] < 128 && p.0[0] < 128).map(|(px, py, _)| (px, py)).collect();
+        assert!(ink.len() > 30, "text was drawn");
+        assert!(ink.iter().all(|&(_, py)| py >= y + fh), "text never overlaps the photo");
+        assert!(ink.iter().all(|&(px, _)| px >= x), "left-aligned with the photo");
+        assert_eq!(out.get_pixel(x + fw / 2, y + fh / 2), &RED);
+
+        // A thin top band shrinks the text to fit; an empty band draws nothing.
+        let top = BorderText { top: true, size: 0.2, ..text.clone() };
+        let (em, _, base) = text_layout(&top, 400, 400, (20, 10, 360, 300)).unwrap();
+        assert!(em <= 10.0 / TEXT_LINE + 1e-9 && base <= 10.0);
+        assert!(text_layout(&top, 400, 400, (20, 0, 360, 300)).is_none());
+        assert!(text_layout(&BorderText { text: "  ".into(), ..text }, 400, 400, (20, 10, 360, 300)).is_none());
     }
 
     #[test]

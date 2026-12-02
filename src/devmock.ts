@@ -30,7 +30,14 @@ export function installMock() {
           localStorage.setItem("spillover-dev-settings", JSON.stringify(a.settings));
           return null;
         case "scan_paths":
-          return SAMPLES.map(([name, width, height]) => ({ path: url(name), name, width, height, bytes: 1 }));
+          return SAMPLES.map(([name, width, height], i) => ({
+            path: url(name),
+            name,
+            width,
+            height,
+            bytes: 1,
+            exif: i % 2 ? null : { camera: "FUJIFILM X100V", lens: null, focal: "23mm", fNumber: "f/2.8", shutter: "1/250s", iso: 160, date: "2024-06-0" + (i + 1) },
+          }));
         case "generate_previews": {
           const ch = a.onEvent as Chan<unknown>;
           (a.paths as string[]).forEach((p, i) => setTimeout(() => ch.onmessage({ path: p, thumb: p, preview: p }), 80 * i));
@@ -48,6 +55,9 @@ export function installMock() {
           return (a.options as { directory?: boolean })?.directory ? "C:/dev/folder" : SAMPLES.map(([n]) => url(n));
         case "image_colors":
           return { average: [120, 130, 110], dark: [30, 32, 28], light: [245, 236, 200], dominant: [[96, 140, 90], [240, 200, 150], [60, 90, 70]] };
+        case "write_text_file":
+          console.log("[mock write_text_file]", a);
+          return `${a.outDir}/${a.subdir ?? ""}/${a.name}.txt`;
         case "pick_color":
           return [Math.round(255 * (a.x as number)), 140, Math.round(255 * (a.y as number))];
         case "plugin:dialog|ask":

@@ -288,7 +288,7 @@ export default function App() {
                     style={{ ["--r" as string]: ratio }}
                     onClick={(e) => {
                       const target = usePicker.getState().target;
-                      const spec = fitSpecFor(set, slide, lib, presets);
+                      const spec = fitSpecFor(set, slide, lib, presets, settings.handle);
                       if (!target || !spec || !item.preview) return;
                       const r = e.currentTarget.getBoundingClientRect();
                       const box = fitLayout(item.width, item.height, ratio, spec.border, spec.longEdge);
@@ -307,7 +307,7 @@ export default function App() {
                       }, () => {});
                     }}
                   >
-                    <SlideRender item={item} ratio={ratio} fit={fitSpecFor(set, slide, lib, presets)} hi />
+                    <SlideRender item={item} ratio={ratio} fit={fitSpecFor(set, slide, lib, presets, settings.handle)} hi />
                   </div>
                 </div>
               ) : (

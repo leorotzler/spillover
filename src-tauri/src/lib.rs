@@ -1,5 +1,7 @@
 pub mod border;
 pub mod imaging;
+pub mod meta;
+pub mod text;
 pub mod transform;
 
 use std::collections::HashSet;
@@ -34,6 +36,7 @@ struct ImageInfo {
     width: u32,
     height: u32,
     bytes: u64,
+    exif: Option<meta::ExifInfo>,
 }
 
 fn collect(path: &Path, recursive: bool, out: &mut Vec<PathBuf>) {
@@ -74,6 +77,7 @@ async fn scan_paths(paths: Vec<String>, recursive: bool) -> Result<Vec<ImageInfo
                     width,
                     height,
                     bytes: std::fs::metadata(p).map(|m| m.len()).unwrap_or(0),
+                    exif: meta::read_exif(p),
                 })
             })
             .collect()
@@ -309,6 +313,20 @@ fn open_rgb(path: &str) -> Result<image::DynamicImage, String> {
     r.decode().map_err(|e| e.to_string())
 }
 
+/// Write a small text file (caption + alt text) into the output folder; returns its path.
+#[tauri::command]
+fn write_text_file(out_dir: String, subdir: Option<String>, name: String, text: String) -> Result<String, String> {
+    let mut dir = PathBuf::from(out_dir);
+    if let Some(sub) = subdir.as_deref().map(sanitize).filter(|s| !s.is_empty()) {
+        dir.push(sub);
+    }
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let name = sanitize(&name);
+    let path = dir.join(format!("{}.txt", if name.is_empty() { "caption" } else { &name }));
+    std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
 /// Palette of a (preview) image for "border color from photo".
 #[tauri::command]
 async fn image_colors(path: String) -> Result<border::Palette, String> {
@@ -404,6 +422,7 @@ pub fn run() {
             generate_previews,
             export,
             cancel_export,
+            write_text_file,
             load_settings,
             save_settings,
             save_project,

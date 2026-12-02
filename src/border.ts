@@ -1,4 +1,5 @@
 import { presetById, viewItem } from "./crop";
+import { expandTemplate, tokensFor } from "./meta";
 import type { Border, BorderLayout, ImageItem, PostSet, Preset, Slide } from "./types";
 
 export const DEFAULT_BORDER: Border = {
@@ -10,6 +11,7 @@ export const DEFAULT_BORDER: Border = {
   keyline: null,
   radius: 0,
   equalSize: false,
+  text: null,
 };
 
 /** Bottom border multiplier per layout (top/left/right use `padding`). */
@@ -37,6 +39,22 @@ export interface FitSpec {
   border: Border;
   /** Equal-size cap on the image's long edge, as a fraction of the frame's shorter side. */
   longEdge?: number;
+  /** Border text with tokens filled in (empty = none). */
+  text?: string;
+}
+
+/** Line height of border text in em; must match Rust `border::TEXT_LINE`. */
+export const TEXT_LINE = 1.32;
+
+/**
+ * Where border text goes, mirroring Rust `border::text_layout`: the band between the photo and the frame
+ * edge (fractions of the frame height) and the font size in short-side units, shrunk to fit the band.
+ */
+export function fitText(box: { y: number; h: number }, ratio: number, t: NonNullable<Border["text"]>) {
+  const short = Math.min(ratio, 1);
+  const [b0, b1] = t.top ? [0, box.y] : [box.y + box.h, 1];
+  const em = Math.min(Math.min(Math.max(t.size, 0), 0.2), (b1 - b0) / TEXT_LINE / short);
+  return { top: b0, height: b1 - b0, em };
 }
 
 /**
@@ -82,9 +100,11 @@ export function equalLongEdge(set: PostSet, lib: Map<string, ImageItem>, presets
   return Number.isFinite(min) ? min : undefined;
 }
 
-export function fitSpecFor(set: PostSet, slide: Slide | undefined, lib: Map<string, ImageItem>, presets: Preset[]): FitSpec | undefined {
+export function fitSpecFor(set: PostSet, slide: Slide | undefined, lib: Map<string, ImageItem>, presets: Preset[], handle = ""): FitSpec | undefined {
   if (!slide?.fit || set.kind === "panorama") return undefined;
-  return { border: effectiveBorder(set, slide), longEdge: equalLongEdge(set, lib, presets) };
+  const border = effectiveBorder(set, slide);
+  const text = border.text?.template ? expandTemplate(border.text.template, tokensFor(set, slide, lib.get(slide.path), handle)) : "";
+  return { border, longEdge: equalLongEdge(set, lib, presets), text };
 }
 
 export const hexToRgb = (hex: string): [number, number, number] => {
@@ -111,5 +131,9 @@ export function borderSpec(f: FitSpec) {
     keyline: b.keyline && b.keyline.width > 0 ? { width: b.keyline.width, color: hexToRgb(b.keyline.color) } : null,
     radius: b.radius,
     longEdge: f.longEdge ?? null,
+    text:
+      b.text && f.text
+        ? { text: f.text, size: b.text.size, color: hexToRgb(b.text.color), align: b.text.align, top: b.text.top }
+        : null,
   };
 }

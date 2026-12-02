@@ -62,7 +62,7 @@ pub struct EncodeOptions {
 }
 
 /// What to make from one source image.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Op {
     /// Crop to `width:height` (centered if no crop is given) and resize to exactly W×H.

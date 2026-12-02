@@ -1,6 +1,7 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import * as api from "../api";
 import { buildJobs, fileName, outputCount } from "../export";
+import { captionFile } from "../meta";
 import { stemOf } from "../platform";
 import { allPresets, useCurrent, useStore } from "../store";
 import { CAROUSEL_LIMIT, type Format, type PostSet } from "../types";
@@ -32,6 +33,14 @@ export async function runExport(sets: PostSet[]) {
       },
     );
     setExp({ running: false, summary });
+    if (s.writeCaption && !summary.cancelled) {
+      for (const set of sets) {
+        const text = captionFile(set);
+        if (!text) continue;
+        const sub = s.subfolders ? set.name : null;
+        await api.writeTextFile(s.outDir, sub, sub ? "caption" : `${set.name} caption`, text).catch((e) => notify(`Caption file: ${e}`));
+      }
+    }
   } catch (e) {
     setExp({ running: false, errors: [{ path: "", error: String(e) }] });
   }
@@ -110,6 +119,10 @@ export function ExportPanel() {
       <label className="check">
         <input type="checkbox" checked={settings.overwrite} onChange={(e) => update({ overwrite: e.target.checked })} />
         <span>Overwrite existing files</span>
+      </label>
+      <label className="check" title="caption.txt with the caption and alt texts, next to the images">
+        <input type="checkbox" checked={settings.writeCaption} onChange={(e) => update({ writeCaption: e.target.checked })} />
+        <span>Write caption.txt</span>
       </label>
 
       <div className="export-buttons">

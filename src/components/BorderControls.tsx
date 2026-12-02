@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import * as api from "../api";
 import { LAYOUT_LABELS, lightness, rgbToHex, sidesOf } from "../border";
-import type { Border, BorderLayout } from "../types";
+import { DEFAULT_TEXT, TEXT_TOKENS, TOKEN_HINTS } from "../meta";
+import type { Border, BorderLayout, BorderText } from "../types";
 
 const LAYOUTS: BorderLayout[] = ["uniform", "gallery", "polaroid", "custom"];
 const SWATCHES = ["#ffffff", "#f2efe9", "#1a1a1a", "#000000"];
@@ -32,6 +33,79 @@ function usePalette(path: string | undefined, enabled: boolean) {
     };
   }, [path, enabled]);
   return pal;
+}
+
+/** Text line in the border: template with tokens, position, size, color. */
+function TextControls({ b, onChange }: { b: Border; onChange: (patch: Partial<Border>) => void }) {
+  const ref = useRef<HTMLInputElement>(null);
+  const t = b.text;
+  const set = (p: Partial<BorderText>) => onChange({ text: { ...(t ?? DEFAULT_TEXT), ...p } });
+  const insert = (token: string) => {
+    if (!t) return;
+    const el = ref.current;
+    const tok = `{${token}}`;
+    const [s0, s1] = el && document.activeElement === el ? [el.selectionStart ?? t.template.length, el.selectionEnd ?? t.template.length] : [t.template.length, t.template.length];
+    const before = t.template.slice(0, s0);
+    const glue = s0 === t.template.length && before.trim() && !/[\s·]$/.test(before) ? " · " : "";
+    const next = before + glue + tok + t.template.slice(s1);
+    set({ template: next });
+    requestAnimationFrame(() => {
+      el?.focus();
+      const p = s0 + glue.length + tok.length;
+      el?.setSelectionRange(p, p);
+    });
+  };
+  return (
+    <details className="more" open={!!t}>
+      <summary>Text in the border</summary>
+      <label className="check">
+        <input type="checkbox" checked={!!t} onChange={(e) => onChange({ text: e.target.checked ? { ...DEFAULT_TEXT, color: lightness(b.color) > 0.5 ? "#000000" : "#ffffff" } : null })} />
+        <span>Show text (film, camera, …)</span>
+      </label>
+      {t && (
+        <>
+          <input ref={ref} className="mono-input" value={t.template} onChange={(e) => set({ template: e.target.value })} spellCheck={false} placeholder="{film} · {camera}" />
+          <div className="row wrap tokens">
+            {TEXT_TOKENS.map((k) => (
+              <button key={k} className="token" onMouseDown={(e) => e.preventDefault()} onClick={() => insert(k)} title={TOKEN_HINTS[k]}>
+                {`{${k}}`}
+              </button>
+            ))}
+          </div>
+          <div className="row">
+            <div className="seg grow">
+              <button className={!t.top ? "on" : ""} onClick={() => set({ top: false })}>
+                Below
+              </button>
+              <button className={t.top ? "on" : ""} onClick={() => set({ top: true })}>
+                Above
+              </button>
+            </div>
+            <div className="seg grow">
+              {[0, 0.5, 1].map((a) => (
+                <button key={a} className={t.align === a ? "on" : ""} onClick={() => set({ align: a })} title={["Left", "Center", "Right"][a * 2]}>
+                  {["⇤", "↔", "⇥"][a * 2]}
+                </button>
+              ))}
+            </div>
+          </div>
+          <span className="label">
+            Size <b>{Math.round(t.size * PX)} px</b>
+          </span>
+          <div className="row">
+            <input className="grow" type="range" min={10} max={60} value={Math.round(t.size * PX)} onChange={(e) => set({ size: +e.target.value / PX })} />
+            {["#000000", "#ffffff"].map((c) => (
+              <button key={c} className={`swatch sm ${t.color === c ? "on" : ""}`} style={{ background: c }} onClick={() => set({ color: c })} />
+            ))}
+            <label className="swatch sm custom">
+              <input type="color" value={t.color} onChange={(e) => set({ color: e.target.value })} />
+            </label>
+          </div>
+          <span className="hint">Shrinks to fit thin borders. Empty fields are skipped with their separator.</span>
+        </>
+      )}
+    </details>
+  );
 }
 
 /** Small diagram of a border layout. */
@@ -168,6 +242,8 @@ export function BorderControls({ border: b, onChange, previewPath, pickTarget, s
         </span>
         <input type="range" min={0} max={60} value={Math.round(b.radius * PX)} onChange={(e) => onChange({ radius: +e.target.value / PX })} />
       </details>
+
+      <TextControls b={b} onChange={onChange} />
 
       {setLevel && (
         <label className="check" title="Every photo is shown with the same long edge, like prints of the same size">

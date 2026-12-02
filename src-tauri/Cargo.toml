@@ -26,6 +26,10 @@ rayon = "1.12.0"
 webp = { version = "0.3.1", default-features = false }
 # ICC → sRGB conversion (already a transitive dependency of `image`).
 moxcms = "0.8"
+# Border text (embedded JetBrains Mono, see assets/fonts/OFL.txt).
+ab_glyph = "0.2"
+# Camera / lens / exposure from EXIF.
+kamadak-exif = "0.6"
 
 [dev-dependencies]
 tempfile = "3.27.0"

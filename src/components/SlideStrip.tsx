@@ -82,7 +82,7 @@ export function SlideStrip({ onAdd }: { onAdd: () => void }) {
               style={{ aspectRatio: String(ratio) }}
               onPointerDown={(e) => beginDrag(e, () => ({ kind: "slide", setId: set.id, from: i }), item?.thumb, () => selectSlide(i))}
             >
-              <SlideRender item={item} rect={slide.crop} ratio={ratio} fit={fitSpecFor(set, slide, lib, presets)} />
+              <SlideRender item={item} rect={slide.crop} ratio={ratio} fit={fitSpecFor(set, slide, lib, presets, settings.handle)} />
               <span className="tile-n">{String(i + 1).padStart(2, "0")}</span>
               {slide.fit && <span className="tile-tag">fit</span>}
               <button

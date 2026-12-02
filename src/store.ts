@@ -66,6 +66,8 @@ interface State {
   moveSet: (from: number, to: number) => void;
   setSetPreset: (id: string, presetId: string) => void;
   setBorder: (id: string, patch: Partial<PostSet["border"]>) => void;
+  /** Film info, caption, … (one undo step per field while typing). */
+  patchSet: (id: string, patch: Partial<Pick<PostSet, "film" | "caption">>) => void;
   setPanoCount: (id: string, n: number) => void;
 
   addSlides: (setId: string, paths: string[], index?: number) => void;
@@ -344,6 +346,7 @@ export const useStore = create<State>((set, get) => {
       });
     },
 
+    patchSet: (id, patch) => editSet(id, (s) => ({ ...s, ...patch }), `set:${id}:${Object.keys(patch).join(",")}`),
     setBorder: (id, patch) => editSet(id, (s) => ({ ...s, border: { ...s.border, ...patch } }), `border:${id}`),
 
     setPanoCount: (id, n) => {
