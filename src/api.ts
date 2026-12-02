@@ -25,6 +25,14 @@ export interface ExportSummary {
   cancelled: boolean;
   millis: number;
   firstOutput?: string | null;
+  /** Every file written, in order. */
+  outputs: string[];
+}
+
+export interface ShareInfo {
+  url: string;
+  qrSvg: string;
+  seconds: number;
 }
 
 export type Op =
@@ -71,6 +79,8 @@ export const saveProject = (path: string, project: unknown) => invoke<void>("sav
 export const loadProject = (path: string) => invoke<unknown>("load_project", { path });
 export const writeTextFile = (outDir: string, subdir: string | null, name: string, text: string) =>
   invoke<string>("write_text_file", { outDir, subdir, name, text });
+export const shareStart = (files: string[], caption: string | null) => invoke<ShareInfo>("share_start", { files, caption });
+export const shareStop = () => invoke<void>("share_stop");
 export const revealPath = (path: string) => invoke<void>("reveal_path", { path });
 
 export type Rgb = [number, number, number];

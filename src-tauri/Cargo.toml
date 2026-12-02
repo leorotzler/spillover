@@ -30,6 +30,9 @@ moxcms = "0.8"
 ab_glyph = "0.2"
 # Camera / lens / exposure from EXIF.
 kamadak-exif = "0.6"
+# "Send to phone": QR code + a tiny read-only LAN download page.
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+tiny_http = "0.12"
 
 [dev-dependencies]
 tempfile = "3.27.0"

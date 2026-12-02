@@ -25,6 +25,8 @@ export interface ExportState {
   total: number;
   errors: { path: string; error: string }[];
   summary?: api.ExportSummary;
+  /** Captions of the exported sets (for "Send to phone"). */
+  caption?: string;
 }
 
 interface State {

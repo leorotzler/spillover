@@ -4,7 +4,9 @@ import { buildJobs, fileName, outputCount } from "../export";
 import { captionFile } from "../meta";
 import { stemOf } from "../platform";
 import { allPresets, useCurrent, useStore } from "../store";
+import { useState } from "react";
 import { CAROUSEL_LIMIT, type Format, type PostSet } from "../types";
+import { SendToPhone } from "./SendToPhone";
 
 const FORMATS: Format[] = ["jpg", "png", "webp"];
 
@@ -23,7 +25,8 @@ export async function runExport(sets: PostSet[]) {
     notify("Nothing to export — add images to a set first.");
     return;
   }
-  setExp({ running: true, done: 0, total: jobs.length, errors: [], summary: undefined });
+  const caption = sets.map(captionFile).filter(Boolean).join("\n\n———\n\n");
+  setExp({ running: true, done: 0, total: jobs.length, errors: [], summary: undefined, caption });
   try {
     const summary = await api.runExport(
       { jobs, encode: { format: s.format, quality: s.quality, srgb: s.srgb }, outDir: s.outDir, overwrite: s.overwrite },
@@ -52,6 +55,7 @@ export function ExportPanel() {
   const exp = useStore((s) => s.exp);
   const { set } = useCurrent();
   const { update } = useStore.getState();
+  const [sharing, setSharing] = useState(false);
 
   const pickOut = async () => {
     const dir = await open({ directory: true, defaultPath: settings.outDir || settings.inDir || undefined });
@@ -155,9 +159,14 @@ export function ExportPanel() {
             ) : (
               exp.summary &&
               exp.summary.files > 0 && (
-                <button className="sm" onClick={() => api.revealPath(exp.summary?.firstOutput ?? settings.outDir)}>
-                  Show files
-                </button>
+                <div className="row">
+                  <button className="sm" onClick={() => setSharing(true)} title="Open the exported files on your phone via a QR code">
+                    Send to phone
+                  </button>
+                  <button className="sm" onClick={() => api.revealPath(exp.summary?.firstOutput ?? settings.outDir)}>
+                    Show files
+                  </button>
+                </div>
               )
             )}
           </div>
@@ -172,6 +181,7 @@ export function ExportPanel() {
           )}
         </div>
       )}
+      {sharing && exp.summary && <SendToPhone files={exp.summary.outputs} caption={exp.caption} onClose={() => setSharing(false)} />}
     </section>
   );
 }

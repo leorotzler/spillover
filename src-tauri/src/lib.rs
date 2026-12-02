@@ -1,13 +1,14 @@
 pub mod border;
 pub mod imaging;
 pub mod meta;
+pub mod share;
 pub mod text;
 pub mod transform;
 
 use std::collections::HashSet;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Instant;
 
@@ -24,6 +25,8 @@ const PREVIEW_SIZE: u32 = 1600;
 #[derive(Default)]
 struct AppState {
     cancel: Arc<AtomicBool>,
+    /// "Send to phone" server, if one is running.
+    share: Mutex<Option<share::Share>>,
 }
 
 // ---------- scanning ----------
@@ -206,6 +209,8 @@ struct ExportSummary {
     cancelled: bool,
     millis: u128,
     first_output: Option<String>,
+    /// Every file written, in job order (for "Send to phone").
+    outputs: Vec<String>,
 }
 
 fn sanitize(s: &str) -> String {
@@ -266,9 +271,9 @@ async fn export(state: State<'_, AppState>, req: ExportRequest, on_progress: Cha
         let done = AtomicUsize::new(0);
         let ok = AtomicUsize::new(0);
         let files = AtomicUsize::new(0);
-        req.jobs.par_iter().zip(outputs.par_iter()).for_each(|(job, outs)| {
+        let results: Vec<bool> = req.jobs.par_iter().zip(outputs.par_iter()).map(|(job, outs)| {
             if cancel.load(Ordering::Relaxed) {
-                return;
+                return false;
             }
             let res = imaging::process(Path::new(&job.path), outs, &job.op, &job.transform, &req.encode);
             if res.is_ok() {
@@ -281,9 +286,10 @@ async fn export(state: State<'_, AppState>, req: ExportRequest, on_progress: Cha
                 total,
                 path: job.path.clone(),
                 outputs: if res.is_ok() { outs.iter().map(|p| p.to_string_lossy().into_owned()).collect() } else { vec![] },
-                error: res.err(),
+                error: res.as_ref().err().cloned(),
             });
-        });
+            res.is_ok()
+        }).collect();
         let succeeded = ok.load(Ordering::Relaxed);
         let finished = done.load(Ordering::Relaxed);
         ExportSummary {
@@ -294,6 +300,7 @@ async fn export(state: State<'_, AppState>, req: ExportRequest, on_progress: Cha
             cancelled: cancel.load(Ordering::Relaxed),
             millis: start.elapsed().as_millis(),
             first_output: outputs.first().and_then(|o| o.first()).map(|p| p.to_string_lossy().into_owned()),
+            outputs: results.iter().zip(&outputs).filter(|(ok, _)| **ok).flat_map(|(_, o)| o.iter().map(|p| p.to_string_lossy().into_owned())).collect(),
         }
     })
     .await
@@ -311,6 +318,36 @@ fn open_rgb(path: &str) -> Result<image::DynamicImage, String> {
     let mut r = image::ImageReader::open(path).map_err(|e| e.to_string())?.with_guessed_format().map_err(|e| e.to_string())?;
     r.no_limits();
     r.decode().map_err(|e| e.to_string())
+}
+
+// ---------- send to phone ----------
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ShareInfo {
+    url: String,
+    qr_svg: String,
+    seconds: u64,
+}
+
+/// Serve `files` (and the caption) to phones on the same network; replaces any running share.
+#[tauri::command]
+fn share_start(state: State<'_, AppState>, files: Vec<String>, caption: Option<String>) -> Result<ShareInfo, String> {
+    let mut slot = state.share.lock().map_err(|e| e.to_string())?;
+    *slot = None; // stop the previous one first
+    let files: Vec<PathBuf> = files.into_iter().map(PathBuf::from).filter(|p| p.is_file()).collect();
+    let bind = std::net::SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED), 0);
+    let s = share::start(files, caption, bind, share::lan_ip(), share::DEFAULT_TTL)?;
+    let info = ShareInfo { qr_svg: share::qr_svg(&s.url)?, url: s.url.clone(), seconds: share::DEFAULT_TTL.as_secs() };
+    *slot = Some(s);
+    Ok(info)
+}
+
+#[tauri::command]
+fn share_stop(state: State<'_, AppState>) {
+    if let Ok(mut slot) = state.share.lock() {
+        *slot = None;
+    }
 }
 
 /// Write a small text file (caption + alt text) into the output folder; returns its path.
@@ -423,6 +460,8 @@ pub fn run() {
             export,
             cancel_export,
             write_text_file,
+            share_start,
+            share_stop,
             load_settings,
             save_settings,
             save_project,

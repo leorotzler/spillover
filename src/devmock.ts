@@ -49,12 +49,20 @@ export function installMock() {
           req.jobs.forEach((j, i) => setTimeout(() => ch.onmessage({ done: i + 1, total: req.jobs.length, path: j.path, outputs: j.names }), 60 * i));
           console.log("[mock export]", req);
           await new Promise((r) => setTimeout(r, 60 * req.jobs.length + 20));
-          return { total: req.jobs.length, succeeded: req.jobs.length, failed: 0, files: req.jobs.reduce((n, j) => n + j.names.length, 0), cancelled: false, millis: 420, firstOutput: null };
+          return { total: req.jobs.length, succeeded: req.jobs.length, failed: 0, files: req.jobs.reduce((n, j) => n + j.names.length, 0), cancelled: false, millis: 420, firstOutput: null, outputs: req.jobs.flatMap((j) => j.names.map((n) => `C:/out/${n}.jpg`)) };
         }
         case "plugin:dialog|open":
           return (a.options as { directory?: boolean })?.directory ? "C:/dev/folder" : SAMPLES.map(([n]) => url(n));
         case "image_colors":
           return { average: [120, 130, 110], dark: [30, 32, 28], light: [245, 236, 200], dominant: [[96, 140, 90], [240, 200, 150], [60, 90, 70]] };
+        case "share_start":
+          return {
+            url: "http://192.168.1.23:52011/0123456789abcdef0123456789abcdef/",
+            seconds: 900,
+            qrSvg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 21 21" width="240" height="240"><rect width="21" height="21" fill="#fff"/><path d="M1 1h7v7H1zM13 1h7v7h-7zM1 13h7v7H1zM10 10h2v2h-2z" fill="#000"/></svg>',
+          };
+        case "share_stop":
+          return null;
         case "write_text_file":
           console.log("[mock write_text_file]", a);
           return `${a.outDir}/${a.subdir ?? ""}/${a.name}.txt`;

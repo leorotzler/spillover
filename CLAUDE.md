@@ -15,6 +15,7 @@ Set kinds:
 
 Per slide: **crop** (movable/zoomable box locked to the ratio) or **fit + border** (whole image on a colored border). Borders have layouts (Even / Gallery / Polaroid / Custom sides), photo position, keyline, rounded corners, "same photo size on every slide", color from swatches / eyedropper / photo palette, per-slide override, and saved styles (`settings.borderStyles`).
 Border text: one line above/below the photo from a template with tokens (`TEXT_TOKENS` in `meta.ts`: {film} {camera} {lens} {focal} {f} {shutter} {iso} {date} {notes} {handle} {n} {set} {name}), drawn in Rust with the embedded JetBrains Mono. "Shot on" info (film stock, camera, lens, notes) per set with per-slide override; camera/lens fall back to EXIF read at import. Caption with 2,200-char / 30-hashtag counters, alt text per slide, optional caption.txt on export.
+Send to phone: after an export, a QR code opens a temporary read-only page on the local network with the exported files and caption (15 min, random token, stops when the dialog closes).
 Scan tools per slide: rotate 90° (`[` `]`), mirror, straighten ±10° (auto-trimmed to the largest inner rectangle with the same aspect ratio).
 Undo/redo (Cmd/Ctrl+Z, Shift+Z, Ctrl+Y) covers the sets, not the library or settings.
 Extras: phone preview (swipe through a carousel), profile-grid preview (centered 3:4 crop), saved projects (`.spillover` JSON), sRGB conversion, JPG/PNG/WebP output with quality, JPG/PNG/WebP/TIFF input.
@@ -38,6 +39,7 @@ Sets can be reordered by dragging in the set list; right-click a set for Rename 
 | Font | JetBrains Mono (bundled via `@fontsource-variable/jetbrains-mono`) |
 | Dialogs | `tauri-plugin-dialog` |
 | EXIF / text | `kamadak-exif`, `ab_glyph` |
+| Send to phone | `tiny_http`, `qrcode` (svg only) |
 
 ## Directory map
 
@@ -45,6 +47,7 @@ Sets can be reordered by dragging in the set list; right-click a set for Rename 
 src-tauri/
   src/imaging.rs        Pure image pipeline + unit tests. NO Tauri types here.
   src/transform.rs      Pure rotate / flip / straighten (bilinear) + tests
+  src/share.rs          Send-to-phone LAN server (tiny_http): token routes, page HTML, QR SVG + tests
   src/meta.rs           EXIF (kamadak-exif) → formatted ExifInfo + tests
   src/text.rs           Border text drawing with ab_glyph + embedded font + tests
   assets/fonts/         JetBrainsMono-Regular.ttf (static wght 400, latin subset, made from the @fontsource woff2) + OFL.txt
@@ -77,6 +80,7 @@ src/
     SlideRender.tsx     Renders a slide exactly as exported, via CSS (crop or fit + border); `XfImg` draws a rotated/flipped/straightened image
     Inspector.tsx       Set settings (ratio, border, styles, panorama count) + current slide settings (own border)
     BorderControls.tsx  Border editor (layout, sides, color/eyedropper/palette, position, keyline, radius, text); `usePicker` eyedropper state
+    SendToPhone.tsx     QR dialog for the last export (share_start / share_stop)
     CaptionPanel.tsx    "Shot on" fields, EXIF line, caption with counters + copy, alt text
     ExportPanel.tsx     Output folder, format, quality, naming, export buttons, progress
     PhonePreview.tsx    Instagram-style phone frame (PhonePreview) and profile grid (GridPreview)
@@ -94,6 +98,7 @@ dev-samples/            (gitignored) sample images for the browser mock
 - **Export:** `buildJobs` (export.ts) creates `ExportJob { path, op, names[], subdir }` where `op` is `crop | fit | panorama` (serde tag `kind`, mirrors `imaging::Op`). Rust `plan_outputs` sanitizes names, adds extensions, makes them unique **sequentially before** the parallel run, and never overwrites a source file. `export` runs jobs with rayon, streams `ExportProgress`, and can be cancelled through an `AtomicBool`.
 - **Pipeline** (`imaging.rs`): decode → normalize to RGB8/RGBA8 → ICC→sRGB (if enabled and profile isn't sRGB) → apply EXIF orientation → `transform::apply` (job `transform`) → `render(op)` (crop_to / fit_into / split_panorama) → encode (JPG flattens alpha onto white).
 - **Undo:** `store.ts` keeps `past`/`future` snapshots of `{sets, currentSetId, currentSlide}` (100 deep). Mutations go through `editSet`/`record(key)`; edits with the same key within 800 ms merge into one step.
+- **Send to phone:** `ExportSummary.outputs` lists written files; `share_start(files, caption)` binds 0.0.0.0 on a random port and serves only `/<token>/`, `/<token>/f/<i>`, `/<token>/d/<i>` (files by index, never by path). `AppState.share` holds the running server; dropping it stops it.
 - **Settings:** JSON in `app_config_dir()/settings.json` via `load_settings`/`save_settings` (temp file + rename); the store saves with a 300 ms debounce. **Projects:** `.spillover` JSON `{ app, version: 1, library[], sets[], currentSetId }` via `save_project`/`load_project`; missing images are dropped on load with a notice.
 
 ## Conventions
