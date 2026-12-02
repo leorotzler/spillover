@@ -1,6 +1,6 @@
 import { useRef } from "react";
 import { type FitSpec, fitSpecFor } from "../border";
-import { panoTile } from "../crop";
+import { panoTile, viewItem } from "../crop";
 import { allPresets, cropOrDefault, frameRatio, presetOfSlide, useCurrent, useLibraryMap, useStore } from "../store";
 import { GRID_RATIO, type ImageItem, type PostSet, type Preset, type Slide } from "../types";
 import { SlideRender } from "./SlideRender";
@@ -20,12 +20,13 @@ function framesOf(set: PostSet, lib: Map<string, ImageItem>, presets: Preset[], 
     if (!slide || !item) return [];
     const p = presetOfSlide(set, slide, presets);
     const r = cropOrDefault(slide, item, frameRatio(set, slide, presets));
-    return Array.from({ length: set.panoCount }, (_, k) => ({ item, rect: panoTile(r, k, set.panoCount), ratio: p.width / p.height }));
+    return Array.from({ length: set.panoCount }, (_, k) => ({ item: viewItem(item, slide), rect: panoTile(r, k, set.panoCount), ratio: p.width / p.height }));
   }
   const slides = only ? [only] : set.slides;
   return slides.map((sl) => {
     const p = presetOfSlide(set, sl, presets);
-    return { item: lib.get(sl.path), rect: sl.crop, ratio: p.width / p.height, fit: fitSpecFor(set, sl, lib, presets) };
+    const it = lib.get(sl.path);
+    return { item: it && viewItem(it, sl), rect: sl.crop, ratio: p.width / p.height, fit: fitSpecFor(set, sl, lib, presets) };
   });
 }
 

@@ -4,12 +4,13 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask, open, save } from "@tauri-apps/plugin-dialog";
 import { CropEditor } from "./components/CropEditor";
 import { ExportPanel, runExport } from "./components/ExportPanel";
-import { Inspector } from "./components/Inspector";
+import { Inspector, useStraightening } from "./components/Inspector";
 import { Library } from "./components/Library";
 import { GridPreview, PhonePreview } from "./components/PhonePreview";
 import { SetList } from "./components/SetList";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { SlideRender } from "./components/SlideRender";
+import { unviewPoint, viewItem } from "./crop";
 import { SlideStrip } from "./components/SlideStrip";
 import * as api from "./api";
 import { fileSrc } from "./api";
@@ -17,7 +18,7 @@ import { fitLayout, fitSpecFor, rgbToHex } from "./border";
 import { usePicker } from "./components/BorderControls";
 import { useDrag } from "./drag";
 import { MOD, baseName, dirOf, joinPath, modKey } from "./platform";
-import { allPresets, frameRatio, presetOfSlide, useCurrent, useLibraryMap, useStore } from "./store";
+import { allPresets, frameRatio, presetOfSlide, turnSlide, useCurrent, useLibraryMap, useStore } from "./store";
 import { KIND_LABELS, type View } from "./types";
 import "@fontsource-variable/jetbrains-mono/wght.css";
 import "./App.css";
@@ -44,6 +45,7 @@ export default function App() {
   const canUndo = useStore((s) => s.past.length > 0);
   const canRedo = useStore((s) => s.future.length > 0);
   const picking = usePicker((s) => !!s.target);
+  const straightening = useStraightening();
   const toast = useStore((s) => s.toast);
   const { set, slide, index } = useCurrent();
   const lib = useLibraryMap();
@@ -199,6 +201,7 @@ export default function App() {
       else if (e.key === "ArrowLeft") (s.stepSlide(-1), e.preventDefault());
       else if (!cur || !sl) return;
       else if (e.key.toLowerCase() === "r") s.setCrop(cur.id, sl.id, null);
+      else if (e.key === "[" || e.key === "]") turnSlide(cur.id, sl, e.key === "]" ? 1 : -1);
       else if (e.key.toLowerCase() === "f" && cur.kind !== "panorama") s.patchSlide(cur.id, sl.id, { fit: !sl.fit });
       else if ((e.key === "Delete" || e.key === "Backspace") && s.view === "edit") s.removeSlide(cur.id, cur.kind === "panorama" ? 0 : s.currentSlide);
     };
@@ -210,7 +213,8 @@ export default function App() {
   if (!settingsLoaded) return <div className="app" />;
 
   const presets = allPresets(settings);
-  const item = slide && lib.get(slide.path);
+  const raw = slide && lib.get(slide.path);
+  const item = raw && viewItem(raw, slide);
   const ratio = set && slide ? frameRatio(set, slide, presets) : 1;
   const preset = set ? presetOfSlide(set, slide, presets) : undefined;
   const slideCount = set ? (set.kind === "panorama" ? 1 : set.slides.length) : 0;
@@ -291,8 +295,9 @@ export default function App() {
                       const u = ((e.clientX - r.left) / r.width - box.x) / box.w;
                       const v = ((e.clientY - r.top) / r.height - box.y) / box.h;
                       if (u < 0 || u > 1 || v < 0 || v > 1) return;
+                      const [ou, ov] = unviewPoint(item, u, v);
                       usePicker.setState({ target: null });
-                      api.pickColor(item.preview, u, v).then((c) => {
+                      api.pickColor(item.preview, ou, ov).then((c) => {
                         const color = rgbToHex(c);
                         const s = useStore.getState();
                         const cur = s.sets.find((x) => x.id === target.setId);
@@ -315,6 +320,7 @@ export default function App() {
                   onChange={(r) => st.setCrop(set.id, slide.id, r)}
                 />
               )}
+              {straightening && <div className="straighten-grid" />}
               <div className="editor-bar">
                 {set.kind !== "panorama" && (
                   <>
@@ -335,7 +341,7 @@ export default function App() {
                 </span>
                 <div className="spacer" />
                 <span className="keys muted">
-                  {slide.fit ? "F crop instead" : "drag · scroll to zoom · dbl-click / R reset"}
+                  {slide.fit ? "F crop instead" : "drag · scroll to zoom · dbl-click / R reset"} · [ ] rotate
                   {set.kind !== "panorama" && !slide.fit ? " · F fit" : ""}
                 </span>
               </div>

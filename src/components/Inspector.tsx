@@ -1,11 +1,64 @@
 import { useState } from "react";
 import { effectiveBorder } from "../border";
-import { cropPixels, ratioLabel } from "../crop";
+import { cropPixels, ratioLabel, viewItem } from "../crop";
 import { baseName } from "../platform";
-import { allPresets, cropOrDefault, frameRatio, presetOfSlide, useCurrent, useLibraryMap, useStore } from "../store";
-import { CAROUSEL_LIMIT, KIND_LABELS } from "../types";
+import { create } from "zustand";
+import { allPresets, cropOrDefault, flipSlide, frameRatio, presetOfSlide, turnSlide, useCurrent, useLibraryMap, useStore } from "../store";
+import { CAROUSEL_LIMIT, KIND_LABELS, type Slide } from "../types";
 import { BorderControls } from "./BorderControls";
 import { confirmDeleteSet } from "./SetList";
+
+/** True while the straighten slider is held: the editor shows a fine grid. */
+export const useStraightening = create<boolean>(() => false);
+
+/** Rotate, flip and straighten (for scans and tilted horizons). */
+function ScanTools({ setId, slide }: { setId: string; slide: Slide }) {
+  const { patchSlide } = useStore.getState();
+  const deg = slide.straighten ?? 0;
+  const end = () => useStraightening.setState(false, true);
+  return (
+    <div className="field">
+      <span className="label">
+        Rotate &amp; straighten {deg !== 0 && <b>{deg > 0 ? "+" : ""}{deg.toFixed(1)}°</b>}
+      </span>
+      <div className="row">
+        <button className="sm icon-btn" onClick={() => turnSlide(setId, slide, -1)} title="Rotate left ( [ )">
+          ⟲
+        </button>
+        <button className="sm icon-btn" onClick={() => turnSlide(setId, slide, 1)} title="Rotate right ( ] )">
+          ⟳
+        </button>
+        <button className={`sm icon-btn ${slide.flipH ? "on" : ""}`} onClick={() => flipSlide(setId, slide)} title="Mirror left/right">
+          ⇋
+        </button>
+        <input
+          className="grow"
+          type="range"
+          min={-10}
+          max={10}
+          step={0.1}
+          value={deg}
+          title="Straighten (double-click to reset)"
+          onPointerDown={() => useStraightening.setState(true, true)}
+          onPointerUp={end}
+          onPointerCancel={end}
+          onBlur={end}
+          onDoubleClick={() => patchSlide(setId, slide.id, { straighten: undefined })}
+          onChange={(e) => patchSlide(setId, slide.id, { straighten: +e.target.value || undefined })}
+        />
+      </div>
+      {(slide.rotate || slide.flipH || deg !== 0) && (
+        <span className="hint">
+          {[slide.rotate ? `turned ${slide.rotate}°` : "", slide.flipH ? "mirrored" : "", deg ? "straightened (edges trimmed)" : ""].filter(Boolean).join(" · ")}
+          {" · "}
+          <a href="#" onClick={(e) => (e.preventDefault(), patchSlide(setId, slide.id, { rotate: undefined, flipH: undefined, straighten: undefined, crop: undefined }))}>
+            reset
+          </a>
+        </span>
+      )}
+    </div>
+  );
+}
 
 /** Saved border styles: apply with one click, save the current border under a name. */
 function BorderStyles({ setId }: { setId: string }) {
@@ -63,7 +116,7 @@ export function Inspector() {
   const item = slide && lib.get(slide.path);
   const slidePreset = presetOfSlide(set, slide, presets);
   const crop = item && slide && !slide.fit ? cropOrDefault(slide, item, frameRatio(set, slide, presets)) : undefined;
-  const px = item && crop ? cropPixels(item, crop) : undefined;
+  const px = item && crop ? cropPixels(viewItem(item, slide), crop) : undefined;
   const needW = set.kind === "panorama" ? slidePreset.width * set.panoCount : slidePreset.width;
   const upscaled = px && px[0] < needW;
   const anyFit = set.slides.some((s) => s.fit);
@@ -160,6 +213,8 @@ export function Inspector() {
             </b>
           </div>
           {upscaled && <span className="hint warn">Crop is narrower than {needW} px, so it will be enlarged. Zoom out for a sharper result.</span>}
+
+          <ScanTools setId={set.id} slide={slide} />
 
           {set.kind !== "panorama" && (
             <div className="seg">

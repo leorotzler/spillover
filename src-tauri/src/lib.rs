@@ -1,5 +1,6 @@
 pub mod border;
 pub mod imaging;
+pub mod transform;
 
 use std::collections::HashSet;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -163,6 +164,9 @@ fn generate_previews(app: AppHandle, paths: Vec<String>, srgb: bool, on_event: C
 struct ExportJob {
     path: String,
     op: Op,
+    /// Rotation / flip / straighten applied before `op` (crops are on the transformed image).
+    #[serde(default)]
+    transform: transform::Transform,
     /// One base file name (no extension) per output; panoramas have several.
     names: Vec<String>,
     /// Optional subfolder of the output folder (e.g. one per carousel).
@@ -262,7 +266,7 @@ async fn export(state: State<'_, AppState>, req: ExportRequest, on_progress: Cha
             if cancel.load(Ordering::Relaxed) {
                 return;
             }
-            let res = imaging::process(Path::new(&job.path), outs, &job.op, &req.encode);
+            let res = imaging::process(Path::new(&job.path), outs, &job.op, &job.transform, &req.encode);
             if res.is_ok() {
                 ok.fetch_add(1, Ordering::Relaxed);
                 files.fetch_add(outs.len(), Ordering::Relaxed);
@@ -417,7 +421,7 @@ mod tests {
     use super::*;
 
     fn job(path: &str, names: &[&str], op: Op, subdir: Option<&str>) -> ExportJob {
-        ExportJob { path: path.into(), op, names: names.iter().map(|s| s.to_string()).collect(), subdir: subdir.map(Into::into) }
+        ExportJob { path: path.into(), op, transform: Default::default(), names: names.iter().map(|s| s.to_string()).collect(), subdir: subdir.map(Into::into) }
     }
 
     fn crop() -> Op {

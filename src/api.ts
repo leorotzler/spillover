@@ -35,6 +35,7 @@ export type Op =
 export interface ExportJob {
   path: string;
   op: Op;
+  transform: { rotate: number; flipH: boolean; straighten: number };
   names: string[];
   subdir: string | null;
 }

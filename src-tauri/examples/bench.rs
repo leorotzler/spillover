@@ -20,7 +20,7 @@ fn main() {
         .par_iter()
         .filter(|p| {
             let dst = std::path::Path::new(output).join(p.file_stem().unwrap()).with_extension(format.ext());
-            imaging::process(p, &[dst], &op, &opts).is_ok()
+            imaging::process(p, &[dst], &op, &Default::default(), &opts).is_ok()
         })
         .count();
     let s = t.elapsed().as_secs_f64();

@@ -6,6 +6,7 @@ Desktop app (Windows + macOS) that prepares images for Instagram:
 - **Posts**: single images, each with its own size.
 - **Panorama**: one wide image split into N slides that line up edge to edge.
 - **Fit + border**: put the whole image on a border instead of cropping it. Even, Gallery (deeper bottom), Polaroid or custom sides; photo position; keyline; rounded corners; same photo size on every slide; colors from the photo (eyedropper or palette); per-slide override; saved border styles.
+- **Scan tools**: rotate 90°, mirror, and straighten ±10° per slide.
 - **Undo / redo** for everything you do to sets.
 - **Phone & grid preview**: swipe through a carousel in an Instagram-style frame, and see the 3:4 profile-grid crop.
 - **Projects**: save and reopen everything as a `.spillover` file (JSON with absolute image paths).
@@ -23,6 +24,7 @@ Sets: drag to reorder, double-click to rename, right-click for Rename / Duplicat
 | ← / → | Previous / next slide |
 | R or double-click | Reset framing |
 | F | Toggle crop / fit + border |
+| [ · ] | Rotate left · right |
 | Ctrl/⌘ Z · Ctrl/⌘ Shift Z | Undo · redo |
 | Delete | Remove slide |
 | Ctrl/⌘ S, Shift+S | Save / save as project |

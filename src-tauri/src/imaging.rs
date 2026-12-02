@@ -13,6 +13,7 @@ use image::{DynamicImage, ImageDecoder, ImageEncoder, ImageReader, RgbImage, Rgb
 use serde::{Deserialize, Serialize};
 
 use crate::border::{self, BorderSpec};
+use crate::transform::{self, Transform};
 
 pub const SUPPORTED_EXTS: [&str; 6] = ["jpg", "jpeg", "png", "webp", "tif", "tiff"];
 
@@ -271,11 +272,11 @@ pub fn save(img: &DynamicImage, opts: &EncodeOptions, path: &Path) -> Result<(),
 }
 
 /// Full pipeline for one source image. `outputs` must have `op.outputs()` entries.
-pub fn process(src_path: &Path, outputs: &[PathBuf], op: &Op, opts: &EncodeOptions) -> Result<(), String> {
+pub fn process(src_path: &Path, outputs: &[PathBuf], op: &Op, xf: &Transform, opts: &EncodeOptions) -> Result<(), String> {
     if outputs.len() != op.outputs() {
         return Err(format!("expected {} output paths, got {}", op.outputs(), outputs.len()));
     }
-    let img = load_oriented(src_path, opts.srgb)?;
+    let img = transform::apply(load_oriented(src_path, opts.srgb)?, xf);
     let results = render(&img, op)?;
     drop(img);
     for (r, p) in results.iter().zip(outputs) {
@@ -413,14 +414,14 @@ mod tests {
             ];
             for (i, op) in ops.iter().enumerate() {
                 let outs: Vec<_> = (0..op.outputs()).map(|k| dir.path().join(format!("sub/o{i}_{k}.{}", fmt.ext()))).collect();
-                process(&src, &outs, op, &opts).unwrap();
+                process(&src, &outs, op, &Transform::default(), &opts).unwrap();
                 for o in &outs {
                     let back = image::open(o).unwrap();
                     assert_eq!((back.width(), back.height()), (64, 80), "{fmt:?} {op:?}");
                 }
             }
             let out = dir.path().join(format!("tif.{}", fmt.ext()));
-            process(&tif, &[out.clone()], &Op::Crop { crop: None, width: 40, height: 40 }, &opts).unwrap();
+            process(&tif, &[out.clone()], &Op::Crop { crop: None, width: 40, height: 40 }, &Transform::default(), &opts).unwrap();
         }
         assert_eq!(oriented_dimensions(&src).unwrap(), (300, 200));
     }

@@ -44,7 +44,20 @@ export interface ImageItem {
   thumb?: string;
   preview?: string;
   error?: string;
+  /** Set by `viewItem` when a slide rotates/flips/straightens it: width/height are then the transformed size. */
+  xf?: Xf;
 }
+
+/** Scan tools applied to a slide's image, plus the original (oriented) size. */
+export interface Xf {
+  rotate: Rotation;
+  flipH: boolean;
+  straighten: number;
+  ow: number;
+  oh: number;
+}
+
+export type Rotation = 0 | 90 | 180 | 270;
 
 export interface Slide {
   id: string;
@@ -56,6 +69,10 @@ export interface Slide {
   border?: Partial<Border>;
   /** Singles only: each post may use its own size. */
   presetId?: string;
+  /** Scan tools: clockwise quarter turns, mirror, fine rotation in degrees (−10…10). Crops live on the transformed image. */
+  rotate?: Rotation;
+  flipH?: boolean;
+  straighten?: number;
 }
 
 export type BorderLayout = "uniform" | "gallery" | "polaroid" | "custom";

@@ -1,4 +1,4 @@
-import type { ImageItem, Preset, Rect } from "./types";
+import type { ImageItem, Preset, Rect, Slide } from "./types";
 
 export type Orientation = "portrait" | "landscape" | "square";
 
@@ -63,5 +63,51 @@ export const panoTile = (r: Rect, k: number, n: number): Rect => ({ x: r.x + (r.
 
 /** Source pixels covered by a crop; less than the output width means the image gets enlarged. */
 export const cropPixels = (item: ImageItem, r: Rect) => [Math.round(r.w * item.width), Math.round(r.h * item.height)] as const;
+
+/** Scale of the inner rect left after straightening by `deg` (mirrors Rust `transform::straighten_scale`). */
+export function straightenScale(w: number, h: number, deg: number) {
+  const t = (Math.abs(deg) * Math.PI) / 180;
+  if (t === 0) return 1;
+  const [s, c] = [Math.sin(t), Math.cos(t)];
+  return Math.min(w / (w * c + h * s), h / (w * s + h * c));
+}
+
+const views = new WeakMap<ImageItem, Map<string, ImageItem>>();
+/**
+ * The image as a slide sees it: after rotate / flip / straighten, with the transformed size
+ * (unrounded, mirrors Rust `transform::transformed_size`). Same object back for the same input.
+ */
+export function viewItem(item: ImageItem, slide: Pick<Slide, "rotate" | "flipH" | "straighten"> | undefined): ImageItem {
+  const rotate = slide?.rotate ?? 0;
+  const flipH = !!slide?.flipH;
+  const straighten = slide?.straighten ?? 0;
+  if (!rotate && !flipH && !straighten) return item;
+  const key = `${rotate}|${flipH}|${straighten}`;
+  let m = views.get(item);
+  if (!m) views.set(item, (m = new Map()));
+  let v = m.get(key);
+  if (!v) {
+    const [rw, rh] = rotate % 180 === 90 ? [item.height, item.width] : [item.width, item.height];
+    const k = straightenScale(rw, rh, straighten);
+    v = { ...item, width: rw * k, height: rh * k, xf: { rotate, flipH, straighten, ow: item.width, oh: item.height } };
+    m.set(key, v);
+  }
+  return v;
+}
+
+/** Normalized point on a transformed (view) image → the same point on the original (oriented) image. */
+export function unviewPoint(item: ImageItem, u: number, v: number): [number, number] {
+  const xf = item.xf;
+  if (!xf) return [u, v];
+  const inv = (deg: number, [x, y]: number[]) => {
+    const t = (deg * Math.PI) / 180;
+    const [s, c] = [Math.sin(t), Math.cos(t)];
+    return [c * x + s * y, -s * x + c * y];
+  };
+  let d = inv(xf.straighten, [(u - 0.5) * item.width, (v - 0.5) * item.height]);
+  if (xf.flipH) d = [-d[0], d[1]];
+  d = inv(xf.rotate, d);
+  return [d[0] / xf.ow + 0.5, d[1] / xf.oh + 0.5];
+}
 
 export const presetById = (presets: Preset[], id: string | undefined) => presets.find((p) => p.id === id) ?? presets[0];

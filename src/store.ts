@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import * as api from "./api";
 import { normalizeBorder } from "./border";
-import { defaultCrop, presetById, presetRatio, transferCrop } from "./crop";
+import { defaultCrop, presetById, presetRatio, transferCrop, viewItem } from "./crop";
 import {
   type Border,
   BUILTIN_PRESETS,
@@ -338,7 +338,7 @@ export const useStore = create<State>((set, get) => {
           const item = itemOf(sl.path);
           const next = s.kind === "singles" ? { ...sl, presetId: undefined } : sl;
           if (!sl.crop || !item) return next;
-          return { ...next, crop: transferCrop(sl.crop, item, frameRatio(s, sl, presets), frameRatio(before, next, presets)) };
+          return { ...next, crop: transferCrop(sl.crop, viewItem(item, sl), frameRatio(s, sl, presets), frameRatio(before, next, presets)) };
         });
         return { ...s, presetId, slides };
       });
@@ -352,7 +352,7 @@ export const useStore = create<State>((set, get) => {
         const next = { ...s, panoCount: Math.min(CAROUSEL_LIMIT, Math.max(2, Math.round(n))) };
         const slides = s.slides.map((sl) => {
           const item = itemOf(sl.path);
-          return sl.crop && item ? { ...sl, crop: transferCrop(sl.crop, item, frameRatio(s, sl, presets), frameRatio(next, sl, presets)) } : sl;
+          return sl.crop && item ? { ...sl, crop: transferCrop(sl.crop, viewItem(item, sl), frameRatio(s, sl, presets), frameRatio(next, sl, presets)) } : sl;
         });
         return { ...next, slides };
       });
@@ -489,4 +489,18 @@ export function useLibraryMap() {
   return new Map(library.map((i) => [i.path, i]));
 }
 
-export const cropOrDefault = (slide: Slide, item: ImageItem, ratio: number) => slide.crop ?? defaultCrop(item.width, item.height, ratio);
+/** `item` is the library entry; the slide's rotate/flip/straighten is applied here. */
+export const cropOrDefault = (slide: Slide, item: ImageItem, ratio: number) => {
+  const v = viewItem(item, slide);
+  return slide.crop ?? defaultCrop(v.width, v.height, ratio);
+};
+
+/** Scan tools: quarter turn (dir ±1, clockwise positive) resets the crop; a flip mirrors it. */
+export function turnSlide(setId: string, slide: Slide, dir: 1 | -1) {
+  const rotate = ((((slide.rotate ?? 0) + dir * 90) % 360) + 360) % 360;
+  useStore.getState().patchSlide(setId, slide.id, { rotate: rotate as Slide["rotate"], crop: undefined });
+}
+export function flipSlide(setId: string, slide: Slide) {
+  const c = slide.crop;
+  useStore.getState().patchSlide(setId, slide.id, { flipH: !slide.flipH, crop: c ? { ...c, x: 1 - c.x - c.w } : undefined });
+}

@@ -1,4 +1,4 @@
-import { presetById } from "./crop";
+import { presetById, viewItem } from "./crop";
 import type { Border, BorderLayout, ImageItem, PostSet, Preset, Slide } from "./types";
 
 export const DEFAULT_BORDER: Border = {
@@ -77,7 +77,7 @@ export function equalLongEdge(set: PostSet, lib: Map<string, ImageItem>, presets
   for (const sl of set.slides) {
     const item = lib.get(sl.path);
     if (!sl.fit || !item) continue;
-    min = Math.min(min, naturalLongEdge(item, ratioOf(set, sl, presets), effectiveBorder(set, sl)));
+    min = Math.min(min, naturalLongEdge(viewItem(item, sl), ratioOf(set, sl, presets), effectiveBorder(set, sl)));
   }
   return Number.isFinite(min) ? min : undefined;
 }

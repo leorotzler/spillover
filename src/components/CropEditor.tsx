@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { fileSrc } from "../api";
 import { clampPosition, defaultCrop, heightFor, scaleRect } from "../crop";
+import { XfImg } from "./SlideRender";
 import type { ImageItem, Rect } from "../types";
 
 interface Props {
@@ -108,7 +109,7 @@ export function CropEditor({ item, ratio, rect, onChange, divisions = 1 }: Props
       {size.w > 0 && (
         <div className="editor-image" style={{ left: box.left, top: box.top, width: box.w, height: box.h }}>
           {src ? (
-            <img src={src} draggable={false} alt={item.name} />
+            <XfImg item={item} src={src} alt={item.name} />
           ) : (
             <div className="editor-placeholder">{item.error ? `Cannot read image: ${item.error}` : "Loading preview…"}</div>
           )}

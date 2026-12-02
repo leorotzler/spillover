@@ -1,5 +1,5 @@
 import { fitSpecFor } from "../border";
-import { panoTile, ratioLabel } from "../crop";
+import { panoTile, ratioLabel, viewItem } from "../crop";
 import { beginDrag, useDrag } from "../drag";
 import { allPresets, cropOrDefault, frameRatio, presetOfSlide, useCurrent, useLibraryMap, useStore } from "../store";
 import { CAROUSEL_LIMIT } from "../types";
@@ -21,8 +21,9 @@ export function SlideStrip({ onAdd }: { onAdd: () => void }) {
   // Panorama: show the tiles it will be cut into.
   if (set.kind === "panorama") {
     const slide = set.slides[0];
-    const item = slide && lib.get(slide.path);
-    const r = item ? cropOrDefault(slide, item, frameRatio(set, slide, presets)) : undefined;
+    const raw = slide && lib.get(slide.path);
+    const item = raw && viewItem(raw, slide);
+    const r = raw ? cropOrDefault(slide, raw, frameRatio(set, slide, presets)) : undefined;
     return (
       <div className="strip" data-strip-set={set.id}>
         <div className="strip-info">
@@ -68,7 +69,8 @@ export function SlideStrip({ onAdd }: { onAdd: () => void }) {
       </div>
       <div className={`strip-track ${dropAt >= 0 ? "drop" : ""}`}>
         {set.slides.map((slide, i) => {
-          const item = lib.get(slide.path);
+          const raw = lib.get(slide.path);
+          const item = raw && viewItem(raw, slide);
           const p = presetOfSlide(set, slide, presets);
           const ratio = p.width / p.height;
           const dragging = drag?.kind === "slide" && drag.setId === set.id && drag.from === i;

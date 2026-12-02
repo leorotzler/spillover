@@ -1,7 +1,38 @@
 import { fileSrc } from "../api";
 import { type FitSpec, fitLayout } from "../border";
 import { defaultCrop } from "../crop";
+import type { CSSProperties } from "react";
 import type { ImageItem, Rect } from "../types";
+
+/**
+ * The image as the slide sees it (after rotate / flip / straighten), filling a box that stands for the
+ * whole transformed image. `item` must come from `viewItem`.
+ */
+export function XfImg({ item, src, style, alt = "" }: { item: ImageItem; src: string; style?: CSSProperties; alt?: string }) {
+  const xf = item.xf;
+  if (!xf) {
+    return (
+      <div className="xf" style={style}>
+        <img src={src} alt={alt} draggable={false} />
+      </div>
+    );
+  }
+  return (
+    <div className="xf" style={style}>
+      <img
+        src={src}
+        alt={alt}
+        draggable={false}
+        className="turned"
+        style={{
+          width: `${(xf.ow / item.width) * 100}%`,
+          height: `${(xf.oh / item.height) * 100}%`,
+          transform: `translate(-50%, -50%) rotate(${xf.straighten}deg) scaleX(${xf.flipH ? -1 : 1}) rotate(${xf.rotate}deg)`,
+        }}
+      />
+    </div>
+  );
+}
 
 interface Props {
   item?: ImageItem;
@@ -14,7 +45,7 @@ interface Props {
   hi?: boolean;
 }
 
-/** Renders a slide exactly as it will be exported, filling its parent box (which sets the aspect ratio). */
+/** Renders a slide exactly as it will be exported, filling its parent box (which sets the aspect ratio). `item` comes from `viewItem`. */
 export function SlideRender({ item, rect, ratio, fit, hi }: Props) {
   const src = fileSrc(hi ? (item?.preview ?? item?.thumb) : (item?.thumb ?? item?.preview));
   if (!item || !src) return <div className={`slide-render blank ${item?.error ? "err" : ""}`} title={item?.error} />;
@@ -36,7 +67,7 @@ export function SlideRender({ item, rect, ratio, fit, hi }: Props) {
             boxShadow: k ? `0 0 0 max(1px, calc(${k.width} * var(--short))) ${k.color}` : undefined,
           }}
         >
-          <img src={src} alt="" draggable={false} />
+          <XfImg item={item} src={src} />
         </div>
       </div>
     );
@@ -44,12 +75,7 @@ export function SlideRender({ item, rect, ratio, fit, hi }: Props) {
   const r = rect ?? defaultCrop(item.width, item.height, ratio);
   return (
     <div className="slide-render">
-      <img
-        src={src}
-        alt=""
-        draggable={false}
-        style={{ width: `${100 / r.w}%`, height: `${100 / r.h}%`, left: `${(-r.x / r.w) * 100}%`, top: `${(-r.y / r.h) * 100}%` }}
-      />
+      <XfImg item={item} src={src} style={{ width: `${100 / r.w}%`, height: `${100 / r.h}%`, left: `${(-r.x / r.w) * 100}%`, top: `${(-r.y / r.h) * 100}%` }} />
     </div>
   );
 }

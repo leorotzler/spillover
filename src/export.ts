@@ -36,7 +36,7 @@ export function buildJobs(sets: PostSet[], library: Map<string, ImageItem>, pres
           : { kind: "crop", crop: slide.crop ?? null, width: p.width, height: p.height };
         names = [fileName(settings.pattern, { ...tokens, n: i + 1 })];
       }
-      jobs.push({ path: slide.path, op, names, subdir });
+      jobs.push({ path: slide.path, op, transform: { rotate: slide.rotate ?? 0, flipH: !!slide.flipH, straighten: slide.straighten ?? 0 }, names, subdir });
     });
   }
   return jobs;
