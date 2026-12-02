@@ -7,6 +7,10 @@ Add a line under **Unreleased** with every user-visible change (sections: Added,
 
 ## [Unreleased]
 
+### Fixed
+- Film frame: sprocket holes now follow the border color; "Backlit holes" brightens that color instead of replacing it with white.
+- Film frame: exported images were blurry at high Realism. The softening, glow and soft edges are now much smaller, so full-size exports stay sharp.
+
 ## [0.1.2] - 2026-12-03
 
 ### Added

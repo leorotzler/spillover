@@ -32,20 +32,22 @@ pub const BAND: (f64, f64) = (3.6 / 24.0, 5.4 / 24.0);
 pub const EM: f64 = 1.45 / 24.0;
 /// Line box of the edge font in em ((ascent − descent) / em); CSS line-height in the preview.
 pub const EDGE_LINE: f64 = 1.2;
-/// Hole color when backlit (scanner light shining through).
+/// Scanner light; backlit holes mix it into the border color (`BACKLIT_MIX`).
 pub const BACKLIT: [u8; 3] = [244, 246, 250];
+pub const BACKLIT_MIX: f64 = 0.35;
 /// Film-base tone near the photo at full realism (mixed into the rebate color).
 pub const LIFT: [u8; 3] = [78, 62, 48];
-/// Realism effect sizes (units of s, scaled by realism).
-pub const GATE_R: f64 = 0.35 / 24.0;
-pub const GATE_SOFT: f64 = 0.12 / 24.0;
-pub const HOLE_SOFT: f64 = 0.06 / 24.0;
-pub const RIM: f64 = 0.14 / 24.0;
-pub const RIM_SOFT: f64 = 0.22 / 24.0;
-pub const INK_SOFT: f64 = 0.05 / 24.0;
-pub const GLOW: f64 = 0.35 / 24.0;
+/// Realism effect sizes (units of s, scaled by realism). Kept small: at 1080 px s ≈ 800 px, so
+/// 0.01 mm ≈ 0.33 px; anything much larger reads as blur at full size even if the preview looks crisp.
+pub const GATE_R: f64 = 0.3 / 24.0;
+pub const GATE_SOFT: f64 = 0.04 / 24.0;
+pub const HOLE_SOFT: f64 = 0.02 / 24.0;
+pub const RIM: f64 = 0.08 / 24.0;
+pub const RIM_SOFT: f64 = 0.08 / 24.0;
+pub const INK_SOFT: f64 = 0.012 / 24.0;
+pub const GLOW: f64 = 0.15 / 24.0;
 /// Glow strength at full realism.
-pub const GLOW_ALPHA: f64 = 0.5;
+pub const GLOW_ALPHA: f64 = 0.35;
 /// Grain amplitude in 8-bit levels at full realism.
 pub const GRAIN: f64 = 9.0;
 const BAR_UNIT: f64 = 0.4 / 24.0;
@@ -87,9 +89,9 @@ pub fn base_color(f: &FilmSpec, t: f64) -> [u8; 3] {
     mix(f.rebate, LIFT, 0.4 * f.realism.clamp(0.0, 1.0) * t)
 }
 
-/// Hole fill and rim colors.
+/// Hole fill and rim colors. Holes always follow the border color; backlit lifts it toward scanner light.
 pub fn hole_colors(f: &FilmSpec, border: [u8; 3]) -> ([u8; 3], [u8; 3]) {
-    let hole = if f.backlit { BACKLIT } else { border };
+    let hole = if f.backlit { mix(border, BACKLIT, BACKLIT_MIX) } else { border };
     (hole, mix(hole, f.rebate, 0.5 * f.realism.clamp(0.0, 1.0)))
 }
 
@@ -533,13 +535,18 @@ mod tests {
         // Base is lighter next to the photo than at the film edge (averaged over a row to beat the grain).
         let row = |y: u32| (content.0 + 4..content.0 + 30).map(|x| canvas.get_pixel(x, y).0[0] as u32).sum::<u32>();
         assert!(row(photo.1 - 2) > row(content.1 + 1));
-        // Backlit hole center is the scanner light; the rim is darker.
+        // Backlit hole center is the border color lifted toward scanner light; the rim is darker.
         let l = content.2 as f64 / 160.0;
         let hole = marks(l, "", "", false).into_iter().find(|m| m.kind == Kind::Hole).unwrap();
         let q = place(&hole, (content.0 as f64, content.1 as f64, 0.0, 0.0), (60.0, 120.0, 480.0, 160.0), false);
         let (hx, hy) = (((q.0 + q.2) / 2.0) as u32, ((q.1 + q.3) / 2.0) as u32);
-        assert_eq!(canvas.get_pixel(hx, hy), &Rgb(BACKLIT));
-        assert!(canvas.get_pixel(q.0.ceil() as u32, hy).0[0] < BACKLIT[0], "darker rim");
+        let (lit, _) = hole_colors(&f, WHITE);
+        assert_eq!(canvas.get_pixel(hx, hy), &Rgb(lit));
+        assert!(canvas.get_pixel(q.0.floor() as u32, hy).0[0] < lit[0], "darker edge");
+        // A colored border shows through backlit holes too.
+        let blue = [40, 80, 200];
+        let (h, _) = hole_colors(&f, blue);
+        assert!(h[2] > h[0] && h != blue);
         // Glow spreads ink a little beyond the sharp glyphs.
         let count = |c: &RgbImage| c.pixels().filter(|p| p.0[0] > 60 && p.0[0] as i32 > p.0[2] as i32 + 20).count();
         let mut clean = RgbImage::from_pixel(600, 400, Rgb(WHITE));

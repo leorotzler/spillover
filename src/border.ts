@@ -106,14 +106,14 @@ const F = {
   holeV: 1.51 / 24,
   band: [3.6 / 24, 5.4 / 24] as const,
   em: 1.45 / 24,
-  gateR: 0.35 / 24,
-  gateSoft: 0.12 / 24,
-  holeSoft: 0.06 / 24,
-  rim: 0.14 / 24,
-  rimSoft: 0.22 / 24,
-  inkSoft: 0.05 / 24,
-  glow: 0.35 / 24,
-  glowAlpha: 0.5,
+  gateR: 0.3 / 24,
+  gateSoft: 0.04 / 24,
+  holeSoft: 0.02 / 24,
+  rim: 0.08 / 24,
+  rimSoft: 0.08 / 24,
+  inkSoft: 0.012 / 24,
+  glow: 0.15 / 24,
+  glowAlpha: 0.35,
   barUnit: 0.4 / 24,
   bars: "1101001110100110111001011",
   space: 1.2 / 24,
@@ -134,9 +134,9 @@ export function mixHex(a: string, b: string, t: number) {
 /** Film-base color at `t` across the rebate (0 = film edge, 1 = photo edge). Mirrors `film::base_color`. */
 export const filmBase = (f: FilmFrame, t: number) => mixHex(f.rebate, LIFT, 0.4 * Math.min(Math.max(f.realism, 0), 1) * t);
 
-/** Hole fill and rim colors. Mirrors `film::hole_colors`. */
+/** Hole fill and rim colors: the border color, lifted toward scanner light when backlit. Mirrors `film::hole_colors`. */
 export function filmHoleColors(f: FilmFrame, border: string): [string, string] {
-  const hole = f.backlit ? BACKLIT : border;
+  const hole = f.backlit ? mixHex(border, BACKLIT, 0.35) : border;
   return [hole, mixHex(hole, f.rebate, 0.5 * Math.min(Math.max(f.realism, 0), 1))];
 }
 

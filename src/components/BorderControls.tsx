@@ -108,7 +108,7 @@ function FilmControls({ b, onChange }: { b: Border; onChange: (patch: Partial<Bo
             <input type="checkbox" checked={f.marks} onChange={(e) => set({ marks: e.target.checked })} />
             <span>Edge marks (barcode)</span>
           </label>
-          <div className="hint">The name comes from Shot on → Film. {"{n}"} numbers each slide. Without backlight, holes show the border color.</div>
+          <div className="hint">The name comes from Shot on → Film. {"{n}"} numbers each slide. Holes show the border color; backlit brightens it like scanner light.</div>
         </>
       )}
     </details>
