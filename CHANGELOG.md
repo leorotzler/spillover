@@ -7,6 +7,8 @@ Add a line under **Unreleased** with every user-visible change (sections: Added,
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-02
+
 ### Added
 - App version shown in Settings.
 - `CHANGELOG.md` and `npm run release` for versioned releases.
