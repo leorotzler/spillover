@@ -1,4 +1,5 @@
 pub mod border;
+pub mod film;
 pub mod imaging;
 pub mod meta;
 pub mod share;

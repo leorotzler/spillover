@@ -280,6 +280,20 @@ h3 { margin: 0; font-size: 10.5px; font-weight: 600; text-transform: uppercase; 
 .slide-render.fit { container-type: size; }
 .fit-text { position: absolute; display: flex; align-items: center; white-space: nowrap; pointer-events: none; --short: min(100cqw, 100cqh); font-family: "JetBrains Mono Variable", monospace; font-weight: 400; line-height: 1.32; letter-spacing: 0; font-feature-settings: "liga" 0, "calt" 0; }
 .fit-photo { position: absolute; overflow: hidden; --short: min(100cqw, 100cqh); }
+.film-strip { position: absolute; overflow: hidden; pointer-events: none; --short: min(100cqw, 100cqh); }
+.film-strip div { position: absolute; }
+.film-ink { inset: 0; }
+/* Film grain: fixed noise texture; the export uses its own seeded grain of the same strength. */
+.film-grain {
+  inset: 0; mix-blend-mode: soft-light;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.1' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+/* Edge print: Barlow Condensed SemiBold with unified metrics (same file as the export; line box 1.2 em). */
+@font-face { font-family: "Spillover Edge"; src: url("../src-tauri/assets/fonts/BarlowCondensed-SemiBold.ttf") format("truetype"); font-display: block; }
+.film-text { display: flex; align-items: center; white-space: nowrap; font-family: "Spillover Edge", sans-serif; font-weight: 400; line-height: 1.2; letter-spacing: 0; font-kerning: none; font-feature-settings: "liga" 0, "kern" 0; }
+.film-text.v { writing-mode: vertical-rl; text-orientation: sideways; }
+/* Camera gate: soft edge of the photo, fading into the film base. */
+.fit-photo.gate::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 var(--feather) calc(var(--feather) / 2) var(--gate); pointer-events: none; }
 .slide-render.blank.err { background: repeating-linear-gradient(45deg, var(--panel-2) 0 6px, var(--raised) 6px 12px); }
 
 /* ---------- strip ---------- */

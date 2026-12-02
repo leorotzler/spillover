@@ -133,6 +133,26 @@ export interface Border {
   equalSize: boolean;
   /** Text in the border (film stock, camera, …). */
   text: BorderText | null;
+  /** 35mm film strip around the photo (rebate, sprocket holes, edge print). */
+  film: FilmFrame | null;
+}
+
+/** 35mm negative look. Templates use the tokens in `TEXT_TOKENS` (meta.ts). */
+export interface FilmFrame {
+  /** Edge-print name, drawn uppercase. Default "{film}". */
+  label: string;
+  /** Frame number. Default "{n}". */
+  frame: string;
+  /** Edge-print color. */
+  ink: string;
+  /** Film base color. */
+  rebate: string;
+  /** Barcode bars and the "01A ▸" mark. */
+  marks: boolean;
+  /** 0 = clean drawing, 1 = full scan look (soft glowing print, grain, soft gate, hole rims). */
+  realism: number;
+  /** Holes show scanner light instead of the border color. */
+  backlit: boolean;
 }
 
 export interface BorderStyle {

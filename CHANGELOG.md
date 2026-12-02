@@ -7,6 +7,9 @@ Add a line under **Unreleased** with every user-visible change (sections: Added,
 
 ## [Unreleased]
 
+### Added
+- Film frame border: a 35mm negative look around the photo with sprocket holes and edge printing (stock name from "Shot on", frame number per slide, barcode marks); portrait photos get a vertical strip. A Realism slider adds a scanned look (soft glowing edge print, film grain, soft frame edge, rimmed holes), holes can be backlit, and the edge print uses a condensed typeface (Barlow Condensed).
+
 ## [0.1.1] - 2026-12-02
 
 ### Added

@@ -5,6 +5,7 @@
 use image::{DynamicImage, Rgb, RgbImage};
 use serde::{Deserialize, Serialize};
 
+use crate::film::{self, FilmSpec};
 use crate::imaging::{crop_resize, to_rgb_on};
 use crate::text;
 
@@ -58,39 +59,63 @@ pub struct BorderSpec {
     pub long_edge: Option<f64>,
     #[serde(default)]
     pub text: Option<BorderText>,
+    /// 35mm film strip (rebate, sprocket holes, edge print) between the border and the photo.
+    #[serde(default)]
+    pub film: Option<FilmSpec>,
 }
 
 impl BorderSpec {
     pub fn uniform(color: [u8; 3], padding: f64) -> Self {
-        BorderSpec { color, sides: [padding; 4], align: center(), keyline: None, radius: 0.0, long_edge: None, text: None }
+        BorderSpec { color, sides: [padding; 4], align: center(), keyline: None, radius: 0.0, long_edge: None, text: None, film: None }
     }
 }
 
+type Box4 = (u32, u32, u32, u32);
+
 /// Image box (x, y, w, h) in pixels for an iw×ih photo inside a W×H frame.
-pub fn fit_layout(iw: u32, ih: u32, w: u32, h: u32, b: &BorderSpec) -> (u32, u32, u32, u32) {
+pub fn fit_layout(iw: u32, ih: u32, w: u32, h: u32, b: &BorderSpec) -> Box4 {
+    fit_boxes(iw, ih, w, h, b).1
+}
+
+/// (content, photo) boxes in pixels. The content box is the photo plus the film strip when there is one,
+/// otherwise the photo itself; it is what gets fitted into the free area and aligned.
+pub fn fit_boxes(iw: u32, ih: u32, w: u32, h: u32, b: &BorderSpec) -> (Box4, Box4) {
     let short = w.min(h) as f64;
     let [t, r, bo, l] = b.sides.map(|f| (f.clamp(0.0, 0.45) * short).round());
     let aw = (w as f64 - l - r).max(1.0);
     let ah = (h as f64 - t - bo).max(1.0);
-    let mut s = (aw / iw.max(1) as f64).min(ah / ih.max(1) as f64);
+    let (iwf, ihf) = (iw.max(1) as f64, ih.max(1) as f64);
+    let vertical = film::is_vertical(iwf, ihf);
+    // Film rebate per unit of photo short side.
+    let (gx, gy) = if b.film.is_some() { film::margins(1.0, vertical) } else { (0.0, 0.0) };
+    let ps = iwf.min(ihf);
+    let mut s = (aw / (iwf + 2.0 * gx * ps)).min(ah / (ihf + 2.0 * gy * ps));
     if let Some(le) = b.long_edge.filter(|v| *v > 0.0) {
-        s = s.min(le * short / iw.max(ih).max(1) as f64);
+        s = s.min(le * short / iwf.max(ihf));
     }
-    let fw = (iw as f64 * s).round().clamp(1.0, aw);
-    let fh = (ih as f64 * s).round().clamp(1.0, ah);
-    let x = (l + (aw - fw) * b.align[0].clamp(0.0, 1.0)).round();
-    let y = (t + (ah - fh) * b.align[1].clamp(0.0, 1.0)).round();
-    (x as u32, y as u32, fw as u32, fh as u32)
+    let mut fw = (iwf * s).round().clamp(1.0, aw);
+    let mut fh = (ihf * s).round().clamp(1.0, ah);
+    let (mx, my) = ((gx * fw.min(fh)).round(), (gy * fw.min(fh)).round());
+    // Rounding the rebate can overshoot the free area by a pixel: take it from the photo.
+    fw = (fw - (fw + 2.0 * mx - aw).max(0.0)).max(1.0);
+    fh = (fh - (fh + 2.0 * my - ah).max(0.0)).max(1.0);
+    let (cw, ch) = (fw + 2.0 * mx, fh + 2.0 * my);
+    let x = (l + (aw - cw).max(0.0) * b.align[0].clamp(0.0, 1.0)).round();
+    let y = (t + (ah - ch).max(0.0) * b.align[1].clamp(0.0, 1.0)).round();
+    let content = (x as u32, y as u32, cw as u32, ch as u32);
+    let photo = ((x + mx) as u32, (y + my) as u32, fw as u32, fh as u32);
+    (content, photo)
 }
 
-/// Anti-aliased coverage (0..1) of the pixel centered at (px, py) by a rounded rectangle.
-fn coverage(px: f64, py: f64, x0: f64, y0: f64, x1: f64, y1: f64, r: f64) -> f64 {
+/// Anti-aliased coverage (0..1) of the pixel centered at (px, py) by a rounded rectangle, with the edge
+/// ramp spread over `soft` pixels (1 = plain anti-aliasing).
+fn coverage_soft(px: f64, py: f64, (x0, y0, x1, y1): (f64, f64, f64, f64), r: f64, soft: f64) -> f64 {
     let (hw, hh) = ((x1 - x0) / 2.0, (y1 - y0) / 2.0);
     let r = r.min(hw).min(hh).max(0.0);
     let qx = (px - (x0 + hw)).abs() - (hw - r);
     let qy = (py - (y0 + hh)).abs() - (hh - r);
     let d = qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0) - r;
-    (0.5 - d).clamp(0.0, 1.0)
+    (0.5 - d / soft.max(1.0)).clamp(0.0, 1.0)
 }
 
 fn blend(dst: &mut Rgb<u8>, src: [u8; 3], a: f64) {
@@ -100,13 +125,20 @@ fn blend(dst: &mut Rgb<u8>, src: [u8; 3], a: f64) {
 }
 
 /// Fill a (rounded) rectangle given in float pixel coordinates.
-fn fill_rect(canvas: &mut RgbImage, (x0, y0, x1, y1): (f64, f64, f64, f64), r: f64, color: [u8; 3]) {
+pub(crate) fn fill_rect(canvas: &mut RgbImage, rect: (f64, f64, f64, f64), r: f64, color: [u8; 3]) {
+    fill_rect_soft(canvas, rect, r, color, 1.0);
+}
+
+/// `fill_rect` with a soft edge `soft` pixels wide (centered on the edge).
+pub(crate) fn fill_rect_soft(canvas: &mut RgbImage, rect: (f64, f64, f64, f64), r: f64, color: [u8; 3], soft: f64) {
     let (w, h) = canvas.dimensions();
-    let (sx, sy) = (x0.floor().max(0.0) as u32, y0.floor().max(0.0) as u32);
-    let (ex, ey) = ((x1.ceil() as u32).min(w), (y1.ceil() as u32).min(h));
+    let pad = soft.max(1.0) / 2.0;
+    let (x0, y0, x1, y1) = rect;
+    let (sx, sy) = ((x0 - pad).floor().max(0.0) as u32, (y0 - pad).floor().max(0.0) as u32);
+    let (ex, ey) = (((x1 + pad).ceil().max(0.0) as u32).min(w), ((y1 + pad).ceil().max(0.0) as u32).min(h));
     for y in sy..ey {
         for x in sx..ex {
-            let a = coverage(x as f64 + 0.5, y as f64 + 0.5, x0, y0, x1, y1, r);
+            let a = coverage_soft(x as f64 + 0.5, y as f64 + 0.5, rect, r, soft);
             if a > 0.0 {
                 blend(canvas.get_pixel_mut(x, y), color, a);
             }
@@ -117,13 +149,22 @@ fn fill_rect(canvas: &mut RgbImage, (x0, y0, x1, y1): (f64, f64, f64, f64), r: f
 /// Fit the whole image inside a W×H frame according to `b`.
 pub fn fit_into(src: &DynamicImage, w: u32, h: u32, b: &BorderSpec) -> Result<DynamicImage, String> {
     let (w, h) = (w.max(1), h.max(1));
-    let (x, y, fw, fh) = fit_layout(src.width(), src.height(), w, h, b);
+    let (content, photo) = fit_boxes(src.width(), src.height(), w, h, b);
+    let (x, y, fw, fh) = photo;
     let scaled = crop_resize(src, (0.0, 0.0, src.width() as f64, src.height() as f64), (fw, fh))?;
     let inner = to_rgb_on(scaled, b.color);
     let mut canvas = RgbImage::from_pixel(w, h, Rgb(b.color));
     let short = w.min(h) as f64;
-    let radius = b.radius.clamp(0.0, 0.25) * short;
+    let mut radius = b.radius.clamp(0.0, 0.25) * short;
+    let mut soft = 1.0;
     let rect = (x as f64, y as f64, (x + fw) as f64, (y + fh) as f64);
+    if let Some(f) = b.film.as_ref() {
+        film::draw(&mut canvas, f, content, photo, b.color);
+        // Camera gate: slightly rounded, soft-edged frame.
+        let (gr, gs) = film::gate(f, fw.min(fh) as f64);
+        radius = radius.max(gr);
+        soft = gs;
+    }
 
     if let Some(k) = b.keyline.filter(|k| k.width > 0.0) {
         let kw = (k.width.clamp(0.0, 0.05) * short).max(1.0);
@@ -131,19 +172,20 @@ pub fn fit_into(src: &DynamicImage, w: u32, h: u32, b: &BorderSpec) -> Result<Dy
         fill_rect(&mut canvas, outer, if radius > 0.0 { radius + kw } else { 0.0 }, k.color);
     }
 
-    if radius <= 0.0 {
+    if radius <= 0.0 && soft <= 1.0 {
         image::imageops::replace(&mut canvas, &inner, x as i64, y as i64);
     } else {
         for (ix, iy, p) in inner.enumerate_pixels() {
             let (cx, cy) = (x + ix, y + iy);
-            let a = coverage(cx as f64 + 0.5, cy as f64 + 0.5, rect.0, rect.1, rect.2, rect.3, radius);
+            let a = coverage_soft(cx as f64 + 0.5, cy as f64 + 0.5, rect, radius, soft);
             if a > 0.0 {
                 blend(canvas.get_pixel_mut(cx, cy), p.0, a);
             }
         }
     }
     if let Some(t) = b.text.as_ref() {
-        draw_text(&mut canvas, t, (x, y, fw, fh));
+        // Next to the film strip when there is one, else next to the photo.
+        draw_text(&mut canvas, t, content);
     }
     Ok(DynamicImage::ImageRgb8(canvas))
 }
@@ -333,6 +375,39 @@ mod tests {
         assert!(em <= 10.0 / TEXT_LINE + 1e-9 && base <= 10.0);
         assert!(text_layout(&top, 400, 400, (20, 0, 360, 300)).is_none());
         assert!(text_layout(&BorderText { text: "  ".into(), ..text }, 400, 400, (20, 10, 360, 300)).is_none());
+    }
+
+    #[test]
+    fn film_strip_wraps_the_photo() {
+        let film = FilmSpec { label: "PORTRA 160".into(), frame: "01".into(), ink: [240, 160, 60], rebate: [20, 18, 15], marks: true, realism: 0.0, backlit: false };
+        let b = BorderSpec { film: Some(film.clone()), ..BorderSpec::uniform(WHITE, 0.05) };
+        // Landscape 3:2 in a 4:5 frame: rebate above/below, small gap left/right, all inside the border.
+        let (c, p) = fit_boxes(300, 200, 1080, 1350, &b);
+        assert_eq!(c.0, 54, "content fills the width inside the 5% border");
+        assert_eq!(c.2, 1080 - 108);
+        assert!(p.1 - c.1 > p.0 - c.0, "thicker rebate across the strip");
+        assert_eq!((p.2 as f64 / p.3 as f64 * 100.0).round(), 150.0, "photo keeps its ratio");
+        assert_eq!(fit_layout(300, 200, 1080, 1350, &b), p);
+        // Portrait: the strip runs vertically.
+        let (c, p) = fit_boxes(200, 300, 1080, 1350, &b);
+        assert!(p.0 - c.0 > p.1 - c.1);
+        // No film: content == photo, same as before.
+        let plain = BorderSpec::uniform(WHITE, 0.1);
+        let (c, p) = fit_boxes(200, 100, 100, 100, &plain);
+        assert_eq!(c, p);
+
+        let src = DynamicImage::ImageRgb8(RgbImage::from_pixel(300, 200, RED));
+        let text = BorderText { text: "M6".into(), size: 0.03, color: [0, 0, 0], align: 0.0, top: false };
+        let b = BorderSpec { text: Some(text), ..b };
+        let (c, p) = fit_boxes(300, 200, 1080, 1350, &b);
+        let out = fit_into(&src, 1080, 1350, &b).unwrap().to_rgb8();
+        assert_eq!(out.get_pixel(p.0 + p.2 / 2, p.1 + p.3 / 2), &RED);
+        assert_eq!(out.get_pixel(c.0 + 2, p.1 + p.3 / 2), &Rgb([20, 18, 15]), "rebate beside the photo");
+        assert_eq!(out.get_pixel(20, 20), &Rgb(WHITE));
+        // Border text sits below the strip, not just below the photo.
+        let inside = |x: u32, y: u32| x >= c.0 && x < c.0 + c.2 && y >= c.1 && y < c.1 + c.3;
+        let black: Vec<_> = out.enumerate_pixels().filter(|(x, y, q)| !inside(*x, *y) && q.0.iter().all(|v| *v < 60)).map(|(_, y, _)| y).collect();
+        assert!(!black.is_empty() && black.iter().all(|&y| y >= c.1 + c.3));
     }
 
     #[test]

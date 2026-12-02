@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import * as api from "../api";
-import { LAYOUT_LABELS, lightness, rgbToHex, sidesOf } from "../border";
+import { DEFAULT_FILM_FRAME, LAYOUT_LABELS, lightness, rgbToHex, sidesOf } from "../border";
 import { DEFAULT_TEXT, TEXT_TOKENS, TOKEN_HINTS } from "../meta";
-import type { Border, BorderLayout, BorderText } from "../types";
+import type { Border, BorderLayout, BorderText, FilmFrame } from "../types";
 
 const LAYOUTS: BorderLayout[] = ["uniform", "gallery", "polaroid", "custom"];
 const SWATCHES = ["#ffffff", "#f2efe9", "#1a1a1a", "#000000"];
@@ -35,26 +35,90 @@ function usePalette(path: string | undefined, enabled: boolean) {
   return pal;
 }
 
-/** Text line in the border: template with tokens, position, size, color. */
-function TextControls({ b, onChange }: { b: Border; onChange: (patch: Partial<Border>) => void }) {
+/** Template input with token buttons that insert at the cursor. */
+function TemplateInput({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder?: string }) {
   const ref = useRef<HTMLInputElement>(null);
-  const t = b.text;
-  const set = (p: Partial<BorderText>) => onChange({ text: { ...(t ?? DEFAULT_TEXT), ...p } });
   const insert = (token: string) => {
-    if (!t) return;
     const el = ref.current;
     const tok = `{${token}}`;
-    const [s0, s1] = el && document.activeElement === el ? [el.selectionStart ?? t.template.length, el.selectionEnd ?? t.template.length] : [t.template.length, t.template.length];
-    const before = t.template.slice(0, s0);
-    const glue = s0 === t.template.length && before.trim() && !/[\s·]$/.test(before) ? " · " : "";
-    const next = before + glue + tok + t.template.slice(s1);
-    set({ template: next });
+    const [s0, s1] = el && document.activeElement === el ? [el.selectionStart ?? value.length, el.selectionEnd ?? value.length] : [value.length, value.length];
+    const before = value.slice(0, s0);
+    const glue = s0 === value.length && before.trim() && !/[\s·]$/.test(before) ? " · " : "";
+    onChange(before + glue + tok + value.slice(s1));
     requestAnimationFrame(() => {
       el?.focus();
       const p = s0 + glue.length + tok.length;
       el?.setSelectionRange(p, p);
     });
   };
+  return (
+    <>
+      <input ref={ref} className="mono-input" value={value} onChange={(e) => onChange(e.target.value)} spellCheck={false} placeholder={placeholder} />
+      <div className="row wrap tokens">
+        {TEXT_TOKENS.map((k) => (
+          <button key={k} className="token" onMouseDown={(e) => e.preventDefault()} onClick={() => insert(k)} title={TOKEN_HINTS[k]}>
+            {`{${k}}`}
+          </button>
+        ))}
+      </div>
+    </>
+  );
+}
+
+/** 35mm film strip around the photo: edge-print name, frame number, colors, marks. */
+function FilmControls({ b, onChange }: { b: Border; onChange: (patch: Partial<Border>) => void }) {
+  const f = b.film;
+  const set = (p: Partial<FilmFrame>) => onChange({ film: { ...(f ?? DEFAULT_FILM_FRAME), ...p } });
+  const swatches = (key: "ink" | "rebate", colors: string[]) => (
+    <div className="row">
+      {colors.map((c) => (
+        <button key={c} className={`swatch sm ${f![key].toLowerCase() === c ? "on" : ""}`} style={{ background: c }} onClick={() => set({ [key]: c })} title={c} />
+      ))}
+      <label className="swatch sm custom">
+        <input type="color" value={f![key]} onChange={(e) => set({ [key]: e.target.value })} />
+      </label>
+    </div>
+  );
+  return (
+    <details className="more" open={!!f}>
+      <summary>Film frame (35mm)</summary>
+      <label className="check">
+        <input type="checkbox" checked={!!f} onChange={(e) => onChange({ film: e.target.checked ? { ...DEFAULT_FILM_FRAME } : null })} />
+        <span>Film strip around the photo</span>
+      </label>
+      {f && (
+        <>
+          <span className="label">Edge print</span>
+          <TemplateInput value={f.label} onChange={(label) => set({ label })} placeholder="{film}" />
+          <span className="label">Frame number</span>
+          <input className="mono-input" value={f.frame} onChange={(e) => set({ frame: e.target.value })} spellCheck={false} placeholder="{n}" />
+          <span className="label">Print color</span>
+          {swatches("ink", ["#f2a03d", "#e8c547", "#ffffff"])}
+          <span className="label">Film base</span>
+          {swatches("rebate", ["#16120f", "#000000", "#2a1a10"])}
+          <span className="label">
+            Realism <b>{Math.round(f.realism * 100)}%</b>
+          </span>
+          <input type="range" min={0} max={100} value={Math.round(f.realism * 100)} onChange={(e) => set({ realism: +e.target.value / 100 })} title="Clean drawing → scanned film: soft glowing print, grain, soft frame edge" />
+          <label className="check">
+            <input type="checkbox" checked={f.backlit} onChange={(e) => set({ backlit: e.target.checked })} />
+            <span>Backlit holes (scanner light)</span>
+          </label>
+          <label className="check">
+            <input type="checkbox" checked={f.marks} onChange={(e) => set({ marks: e.target.checked })} />
+            <span>Edge marks (barcode)</span>
+          </label>
+          <div className="hint">The name comes from Shot on → Film. {"{n}"} numbers each slide. Without backlight, holes show the border color.</div>
+        </>
+      )}
+    </details>
+  );
+}
+
+/** Text line in the border: template with tokens, position, size, color. */
+function TextControls({ b, onChange }: { b: Border; onChange: (patch: Partial<Border>) => void }) {
+  const t = b.text;
+  const set = (p: Partial<BorderText>) => onChange({ text: { ...(t ?? DEFAULT_TEXT), ...p } });
   return (
     <details className="more" open={!!t}>
       <summary>Text in the border</summary>
@@ -64,14 +128,7 @@ function TextControls({ b, onChange }: { b: Border; onChange: (patch: Partial<Bo
       </label>
       {t && (
         <>
-          <input ref={ref} className="mono-input" value={t.template} onChange={(e) => set({ template: e.target.value })} spellCheck={false} placeholder="{film} · {camera}" />
-          <div className="row wrap tokens">
-            {TEXT_TOKENS.map((k) => (
-              <button key={k} className="token" onMouseDown={(e) => e.preventDefault()} onClick={() => insert(k)} title={TOKEN_HINTS[k]}>
-                {`{${k}}`}
-              </button>
-            ))}
-          </div>
+          <TemplateInput value={t.template} onChange={(template) => set({ template })} placeholder="{film} · {camera}" />
           <div className="row">
             <div className="seg grow">
               <button className={!t.top ? "on" : ""} onClick={() => set({ top: false })}>
@@ -242,6 +299,8 @@ export function BorderControls({ border: b, onChange, previewPath, pickTarget, s
         </span>
         <input type="range" min={0} max={60} value={Math.round(b.radius * PX)} onChange={(e) => onChange({ radius: +e.target.value / PX })} />
       </details>
+
+      <FilmControls b={b} onChange={onChange} />
 
       <TextControls b={b} onChange={onChange} />
 
