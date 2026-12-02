@@ -1,6 +1,6 @@
 [package]
 name = "spillover"
-version = "0.1.1"
+version = "0.1.2"
 description = "Instagram post, carousel and panorama cropper"
 authors = []
 edition = "2024"
