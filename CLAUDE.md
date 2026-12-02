@@ -16,7 +16,9 @@ Set kinds:
 Per slide: **crop** (movable/zoomable box locked to the ratio) or **fit + border** (whole image on a colored border with padding).
 Extras: phone preview (swipe through a carousel), profile-grid preview (centered 3:4 crop), saved projects (`.spillover` JSON), sRGB conversion, JPG/PNG/WebP output with quality, JPG/PNG/WebP/TIFF input.
 
-Built-in sizes (`BUILTIN_PRESETS` in `src/types.ts`): 4:5 1080×1350, 3:4 1080×1440, 1:1 1080×1080, 1.91:1 1080×566. Users can add custom sizes (e.g. 9:16 1080×1920) in Settings.
+Built-in sizes (`BUILTIN_PRESETS` in `src/types.ts`): 4:5 1080×1350, 3:4 1080×1440, 1:1 1080×1080, 1.91:1 1080×566, Reel/Story 9:16 1080×1920. Users can add custom sizes in Settings.
+
+Sets can be reordered by dragging in the set list; right-click a set for Rename / Duplicate / Delete.
 
 ## Tech stack
 
@@ -53,12 +55,12 @@ src/
   crop.ts               Normalized-rect math (mirrors Rust): defaultCrop, scaleRect, transferCrop, fitBox, panoTile
   export.ts             Sets → export jobs + file names ({n} {name} {set} {w} {h})
   api.ts                Typed invoke wrappers, Channels, convertFileSrc
-  drag.ts               Pointer-based drag & drop (library → set, slide reorder)
+  drag.ts               Pointer-based drag & drop (library → set, slide reorder, set reorder via SET_LIST target)
   platform.ts           isMac / Cmd-vs-Ctrl, path helpers that handle both \ and /
   devmock.ts            DEV-ONLY fake backend for running the UI in a browser
   components/
     Library.tsx         Imported images grid; select, double-click to add, drag to a set
-    SetList.tsx         Sets list (drop target) + create carousel/posts/panorama
+    SetList.tsx         Sets list: select, drag to reorder, drop target, right-click menu, inline rename; confirmDeleteSet
     SlideStrip.tsx      Ordered slide strip (reorder, remove, insert marker); panorama tile preview
     CropEditor.tsx      Crop box over the preview (move, corner-resize, wheel/pinch zoom, panorama seams)
     SlideRender.tsx     Renders a slide exactly as exported, via CSS (crop or fit + border)
@@ -87,6 +89,8 @@ dev-samples/            (gitignored) sample images for the browser mock
 - TS crop math in `crop.ts` must mirror the Rust functions (`default_crop`, `fit_size`, …). Change both together.
 - Paths: `PathBuf`/`Path::join` in Rust; in TS split on `/[\\/]/` and use `platform.ts` helpers. Never build paths with a hard-coded `\\`.
 - Shortcuts use Cmd on macOS and Ctrl elsewhere (`modKey`, `MOD`).
+- The webview's native context menu is suppressed globally in `App.tsx` (except in text inputs). Add custom right-click menus per component (see `.ctx-menu` in SetList).
+- Destructive actions use the `danger` button style (soft red border/text) and ask for confirmation when data would be lost.
 - Don't use HTML5 drag & drop: it doesn't fire in the Tauri webview on Windows while native file drop is on. Use `beginDrag` from `drag.ts`.
 - Zustand selectors must return stable values (no new objects/arrays per call), or React loops. Don't put `useStore.getState()` in effect deps.
 - Styling: only CSS variables from `App.css`. Mono font, black/white base, accents `--accent #57cc99` and `--accent-2 #80ed99`. Text on an accent fill uses `--on-accent`; accent-colored text uses `--accent-ink` (darker in light mode for contrast). Dark is the default; light comes from `prefers-color-scheme` or `data-theme="light"` on `<html>`.

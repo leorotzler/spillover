@@ -50,6 +50,17 @@ export default function App() {
     useStore.getState().init();
   }, []);
 
+  // Hide the webview's own context menu (reload, share, inspect…); keep it in text fields for copy/paste.
+  useEffect(() => {
+    const onMenu = (e: MouseEvent) => {
+      const t = e.target as HTMLElement;
+      const editable = t.closest("textarea, [contenteditable]") || (t instanceof HTMLInputElement && !["range", "checkbox", "color"].includes(t.type));
+      if (!editable) e.preventDefault();
+    };
+    window.addEventListener("contextmenu", onMenu);
+    return () => window.removeEventListener("contextmenu", onMenu);
+  }, []);
+
   // Theme: "system" follows the OS via prefers-color-scheme.
   useEffect(() => {
     const el = document.documentElement;

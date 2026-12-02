@@ -57,6 +57,8 @@ interface State {
   selectSet: (id: string) => void;
   renameSet: (id: string, name: string) => void;
   deleteSet: (id: string) => void;
+  duplicateSet: (id: string) => void;
+  moveSet: (from: number, to: number) => void;
   setSetPreset: (id: string, presetId: string) => void;
   setBorder: (id: string, patch: Partial<PostSet["border"]>) => void;
   setPanoCount: (id: string, n: number) => void;
@@ -111,6 +113,7 @@ function validSettings(saved: Partial<Settings> | null): Settings {
   s.border = { ...DEFAULT_SETTINGS.border, ...(s.border ?? {}) };
   if (!allPresets(s).some((p) => p.id === s.defaultPresetId)) s.defaultPresetId = DEFAULT_SETTINGS.defaultPresetId;
   s.quality = Math.min(100, Math.max(40, Number(s.quality) || 90));
+  delete (s as Partial<Settings> & { dpi?: number }).dpi; // removed setting
   return s;
 }
 
@@ -254,6 +257,25 @@ export const useStore = create<State>((set, get) => {
         const idx = st.sets.findIndex((s) => s.id === id);
         const currentSetId = st.currentSetId === id ? sets[Math.max(0, Math.min(idx, sets.length) - 1)]?.id ?? sets[0].id : st.currentSetId;
         return { sets, currentSetId, currentSlide: 0, dirty: true };
+      }),
+
+    duplicateSet: (id) =>
+      set((st) => {
+        const i = st.sets.findIndex((s) => s.id === id);
+        if (i < 0) return {};
+        const src = st.sets[i];
+        const copy: PostSet = { ...src, id: uid(), name: `${src.name} copy`, slides: src.slides.map((sl) => ({ ...sl, id: uid() })) };
+        const sets = [...st.sets.slice(0, i + 1), copy, ...st.sets.slice(i + 1)];
+        return { sets, currentSetId: copy.id, currentSlide: 0, dirty: true };
+      }),
+
+    moveSet: (from, to) =>
+      set((st) => {
+        const sets = [...st.sets];
+        const [m] = sets.splice(from, 1);
+        if (!m) return {};
+        sets.splice(Math.max(0, Math.min(to, sets.length)), 0, m);
+        return { sets, dirty: true };
       }),
 
     setSetPreset: (id, presetId) => {

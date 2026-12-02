@@ -2,6 +2,7 @@ import { cropPixels, ratioLabel } from "../crop";
 import { baseName } from "../platform";
 import { allPresets, cropOrDefault, frameRatio, presetOfSlide, useCurrent, useLibraryMap, useStore } from "../store";
 import { CAROUSEL_LIMIT, KIND_LABELS } from "../types";
+import { confirmDeleteSet } from "./SetList";
 
 const SWATCHES = ["#ffffff", "#000000", "#f2efe9", "#57cc99"];
 
@@ -9,7 +10,7 @@ export function Inspector() {
   const { set, slide } = useCurrent();
   const settings = useStore((s) => s.settings);
   const lib = useLibraryMap();
-  const { renameSet, deleteSet, setSetPreset, setBorder, setPanoCount, patchSlide, setCrop } = useStore.getState();
+  const { renameSet, setSetPreset, setBorder, setPanoCount, patchSlide, setCrop } = useStore.getState();
   const presets = allPresets(settings);
   if (!set) return null;
 
@@ -26,7 +27,7 @@ export function Inspector() {
     <section className="panel">
       <div className="panel-title">
         <h3>{KIND_LABELS[set.kind]}</h3>
-        <button className="sm icon" title="Delete this set" onClick={() => deleteSet(set.id)}>
+        <button className="sm danger" title="Delete this set (also: right-click it in the set list)" onClick={() => confirmDeleteSet(set)}>
           Delete
         </button>
       </div>

@@ -11,7 +11,9 @@ Desktop app (Windows + macOS) that prepares images for Instagram:
 - sRGB conversion (Display P3 / Adobe RGB → sRGB), JPG / PNG / WebP output, adjustable quality.
 - Input: JPG, PNG, WebP, TIFF.
 
-Built-in sizes: 4:5 (1080×1350), 3:4 (1080×1440), 1:1 (1080×1080), 1.91:1 (1080×566). Add your own (e.g. 9:16 1080×1920) in Settings.
+Built-in sizes: 4:5 (1080×1350), 3:4 (1080×1440), 1:1 (1080×1080), 1.91:1 (1080×566), Reel/Story 9:16 (1080×1920). Add your own in Settings.
+
+Sets: drag to reorder, double-click to rename, right-click for Rename / Duplicate / Delete.
 
 ## Keyboard
 

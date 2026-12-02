@@ -22,6 +22,7 @@ export const BUILTIN_PRESETS: Preset[] = [
   { id: "ig-3x4", name: "Tall 3:4", width: 1080, height: 1440, builtin: true },
   { id: "ig-1x1", name: "Square 1:1", width: 1080, height: 1080, builtin: true },
   { id: "ig-191", name: "Landscape 1.91:1", width: 1080, height: 566, builtin: true },
+  { id: "ig-9x16", name: "Reel / Story 9:16", width: 1080, height: 1920, builtin: true },
 ];
 
 /** Normalized (0..1) rectangle on the orientation-corrected original. */

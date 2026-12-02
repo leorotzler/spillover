@@ -34,6 +34,12 @@ const Icon = ({ d }: { d: string }) => (
   </svg>
 );
 
+const Chevron = ({ dir }: { dir: "left" | "right" }) => (
+  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
+    <path d={dir === "left" ? "M15 5l-7 7 7 7" : "M9 5l7 7-7 7"} />
+  </svg>
+);
+
 export function PhonePreview() {
   const { set, slide, index } = useCurrent();
   const settings = useStore((s) => s.settings);
@@ -59,7 +65,7 @@ export function PhonePreview() {
           <span className="ig-logo">Instagram</span>
         </div>
         <div className="ig-head">
-          <span className="ig-avatar" />
+          <span className="ig-avatar" aria-hidden>😎</span>
           <input className="ig-handle" value={settings.handle} onChange={(e) => update({ handle: e.target.value })} spellCheck={false} />
           <span className="ig-dots">···</span>
         </div>
@@ -91,13 +97,13 @@ export function PhonePreview() {
             </span>
           )}
           {pos > 0 && (
-            <button className="ig-nav left" onClick={() => go(-1)}>
-              ‹
+            <button className="ig-nav left" onClick={() => go(-1)} aria-label="Previous slide">
+              <Chevron dir="left" />
             </button>
           )}
           {pos < count - 1 && (
-            <button className="ig-nav right" onClick={() => go(1)}>
-              ›
+            <button className="ig-nav right" onClick={() => go(1)} aria-label="Next slide">
+              <Chevron dir="right" />
             </button>
           )}
         </div>
@@ -155,7 +161,7 @@ export function GridPreview() {
       <div className="phone">
         <div className="phone-notch" />
         <div className="ig-profile">
-          <span className="ig-avatar big" />
+          <span className="ig-avatar big" aria-hidden>😎</span>
           <div>
             <b>{settings.handle}</b>
             <div className="muted small">{posts.length} posts</div>
