@@ -4,6 +4,8 @@ export type Format = "jpg" | "png" | "webp";
 export type Theme = "system" | "dark" | "light";
 export type SetKind = "carousel" | "singles" | "panorama";
 export type View = "edit" | "phone" | "grid";
+/** Top-level side of the app: Instagram prep, or browsing + presenting a folder. */
+export type AppMode = "instagram" | "browse";
 
 /** Instagram allows up to 20 slides per carousel (it used to be 10). */
 export const CAROUSEL_LIMIT = 20;
@@ -198,6 +200,17 @@ export interface Settings {
   handle: string;
   /** Write the caption and alt texts to a .txt file next to the exported images. */
   writeCaption: boolean;
+  mode: AppMode;
+  /** Browse: last opened folder and recent folders (newest first). */
+  browseFolder: string;
+  browseRecent: string[];
+  /** Browse grid cell size in CSS px. */
+  browseThumbSize: number;
+  /** Presentation background color and monitor (by name; null = first non-primary). */
+  presentBg: string;
+  presentMonitor: string | null;
+  /** Short crossfade between presentation slides. */
+  presentFade: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -218,6 +231,13 @@ export const DEFAULT_SETTINGS: Settings = {
   borderStyles: [],
   handle: "your.handle",
   writeCaption: true,
+  mode: "instagram",
+  browseFolder: "",
+  browseRecent: [],
+  browseThumbSize: 180,
+  presentBg: "#ffffff",
+  presentMonitor: null,
+  presentFade: true,
 };
 
 export const KIND_LABELS: Record<SetKind, string> = {

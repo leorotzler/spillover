@@ -92,3 +92,52 @@ export interface Palette {
 }
 export const imageColors = (path: string) => invoke<Palette>("image_colors", { path });
 export const pickColor = (path: string, x: number, y: number) => invoke<Rgb>("pick_color", { path, x, y });
+
+// ---------- browse & presentation ----------
+
+export interface BrowseEntry {
+  path: string;
+  name: string;
+  bytes: number;
+  /** Modified time, ms since the epoch. */
+  mtime: number;
+  raw: boolean;
+}
+export interface BrowseListing {
+  entries: BrowseEntry[];
+  folders: { name: string; path: string }[];
+}
+export type Lane = "thumb" | "display";
+export interface RenderEvent {
+  path: string;
+  lane: Lane;
+  src?: string | null;
+  width: number;
+  height: number;
+  error?: string | null;
+}
+export interface MonitorInfo {
+  name: string;
+  x: number;
+  y: number;
+  /** Physical pixels. */
+  width: number;
+  height: number;
+  scale: number;
+  primary: boolean;
+}
+
+export const browseScan = (dir: string) => invoke<BrowseListing>("browse_scan", { dir });
+export function browseSubscribe(onEvent: (e: RenderEvent) => void) {
+  const ch = new Channel<RenderEvent>();
+  ch.onmessage = onEvent;
+  return invoke<void>("browse_subscribe", { onEvent: ch });
+}
+/** Replaces the waiting list of `lane` (most wanted first). */
+export const browseRequest = (lane: Lane, paths: string[], maxEdge: number, srgb: boolean) =>
+  invoke<void>("browse_request", { lane, paths, maxEdge, srgb });
+export const browseStateLoad = (dir: string) => invoke<unknown>("browse_state_load", { dir });
+export const browseStateSave = (dir: string, state: unknown) => invoke<void>("browse_state_save", { dir, state });
+export const monitors = () => invoke<MonitorInfo[]>("monitors");
+export const presentOpen = (monitor: string | null) => invoke<void>("present_open", { monitor });
+export const presentClose = () => invoke<void>("present_close");
