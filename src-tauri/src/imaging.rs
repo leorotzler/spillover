@@ -115,7 +115,7 @@ pub fn load_oriented(path: &Path, srgb: bool) -> Result<DynamicImage, String> {
     Ok(img)
 }
 
-fn normalize(img: DynamicImage) -> DynamicImage {
+pub(crate) fn normalize(img: DynamicImage) -> DynamicImage {
     match img {
         DynamicImage::ImageRgb8(_) | DynamicImage::ImageRgba8(_) => img,
         other if other.color().has_alpha() => DynamicImage::ImageRgba8(other.to_rgba8()),
@@ -189,6 +189,14 @@ pub fn crop_resize(src: &DynamicImage, bx: (f64, f64, f64, f64), out: (u32, u32)
     } else {
         DynamicImage::ImageRgb8(RgbImage::from_raw(ow, oh, buf).ok_or("buffer size mismatch")?)
     })
+}
+
+/// Resize so the long edge is at most `max` (never upscales).
+pub fn scale_to_fit(img: &DynamicImage, max: u32) -> Result<DynamicImage, String> {
+    let (w, h) = (img.width(), img.height());
+    let s = (max as f64 / w.max(h) as f64).min(1.0);
+    let out = (((w as f64 * s).round().max(1.0)) as u32, ((h as f64 * s).round().max(1.0)) as u32);
+    crop_resize(img, (0.0, 0.0, w as f64, h as f64), out)
 }
 
 /// Composite an RGBA image onto a solid color.

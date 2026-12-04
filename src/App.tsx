@@ -19,12 +19,19 @@ import { usePicker } from "./components/BorderControls";
 import { useDrag } from "./drag";
 import { MOD, baseName, dirOf, joinPath, modKey } from "./platform";
 import { allPresets, frameRatio, presetOfSlide, turnSlide, useCurrent, useLibraryMap, useStore } from "./store";
-import { KIND_LABELS, type View } from "./types";
+import { KIND_LABELS, type AppMode, type View } from "./types";
+import { Browse } from "./components/browse/Browse";
+import { initBrowse, openDropped, useBrowse } from "./browseStore";
+import { initPresentBus } from "./present";
 import "@fontsource-variable/jetbrains-mono/wght.css";
 import "./App.css";
 
 const IMAGE_EXTS = ["jpg", "jpeg", "png", "webp", "tif", "tiff"];
 const PROJECT_FILTER = [{ name: "Spillover project", extensions: ["spillover"] }];
+const MODES: { id: AppMode; label: string; title: string }[] = [
+  { id: "instagram", label: "Instagram", title: `Sets, framing and export (${MOD}Shift+1)` },
+  { id: "browse", label: "Browse", title: `Browse a folder and present it (${MOD}Shift+2)` },
+];
 const VIEWS: { id: View; label: string }[] = [
   { id: "edit", label: "Edit" },
   { id: "phone", label: "Phone" },
@@ -40,6 +47,8 @@ export default function App() {
   const settingsLoaded = useStore((s) => s.settingsLoaded);
   const settings = useStore((s) => s.settings);
   const view = useStore((s) => s.view);
+  const mode = useStore((s) => s.settings.mode);
+  const browseFolder = useBrowse((s) => s.folder);
   const projectPath = useStore((s) => s.projectPath);
   const dirty = useStore((s) => s.dirty);
   const canUndo = useStore((s) => s.past.length > 0);
@@ -52,10 +61,13 @@ export default function App() {
   const drag = useDrag((s) => s.drag);
   const ghost = { x: useDrag((s) => s.x), y: useDrag((s) => s.y), thumb: useDrag((s) => s.thumb) };
   const [fileOver, setFileOver] = useState(false);
+  const presenting = useBrowse((s) => !!s.present);
   const st = useStore.getState();
 
   useEffect(() => {
     useStore.getState().init();
+    initBrowse();
+    initPresentBus();
   }, []);
 
   // Hide the webview's own context menu (reload, share, inspect…); keep it in text fields for copy/paste.
@@ -76,13 +88,14 @@ export default function App() {
     else el.dataset.theme = settings.theme;
   }, [settings.theme]);
 
-  // Window title shows the project and unsaved state.
+  // Window title shows the project and unsaved state (or the browsed folder).
   useEffect(() => {
     const name = projectPath ? baseName(projectPath).replace(/\.spillover$/, "") : "Untitled";
+    const title = mode === "browse" ? `${browseFolder ? baseName(browseFolder) : "Browse"} — Spillover` : `${dirty ? "• " : ""}${name} — Spillover`;
     getCurrentWindow()
-      .setTitle(`${dirty ? "• " : ""}${name} — Spillover`)
+      .setTitle(title)
       .catch(() => {});
-  }, [projectPath, dirty]);
+  }, [projectPath, dirty, mode, browseFolder]);
 
   // Ask before closing with unsaved changes.
   useEffect(() => {
@@ -102,6 +115,11 @@ export default function App() {
       else if (p.type === "leave") setFileOver(false);
       else if (p.type === "drop") {
         setFileOver(false);
+        // Browse: open the dropped folder (or the folder of a dropped file).
+        if (useStore.getState().settings.mode === "browse") {
+          if (p.paths[0] && !useBrowse.getState().present) openDropped(p.paths[0]);
+          return;
+        }
         const dpr = window.devicePixelRatio || 1;
         const el = document.elementFromPoint(p.position.x / dpr, p.position.y / dpr);
         const setId = el?.closest<HTMLElement>("[data-strip-set]")?.dataset.stripSet ?? el?.closest<HTMLElement>("[data-drop-set]")?.dataset.dropSet;
@@ -167,6 +185,15 @@ export default function App() {
       if (e.key === "Escape" && usePicker.getState().target) return usePicker.setState({ target: null });
       const t = e.target as HTMLElement;
       const typing = t.tagName === "INPUT" || t.tagName === "SELECT" || t.tagName === "TEXTAREA";
+      if (modKey(e) && e.shiftKey && (e.code === "Digit1" || e.code === "Digit2") && !useBrowse.getState().present) {
+        e.preventDefault();
+        return s.update({ mode: e.code === "Digit1" ? "instagram" : "browse" });
+      }
+      // Browse mode has its own keys (components/browse/Browse.tsx).
+      if (s.settings.mode === "browse") {
+        if (modKey(e) && e.key === ",") (e.preventDefault(), s.setSettingsOpen(true));
+        return;
+      }
       if (modKey(e)) {
         const k = e.key.toLowerCase();
         // Undo/redo of the sets; inside text fields the native text undo wins.
@@ -226,6 +253,15 @@ export default function App() {
           <span className="brand-mark" />
           spillover
         </div>
+        <div className="seg modes">
+          {MODES.map((m) => (
+            <button key={m.id} className={mode === m.id ? "on" : ""} onClick={() => st.update({ mode: m.id })} title={m.title} disabled={!!presenting && m.id !== mode}>
+              {m.label}
+            </button>
+          ))}
+        </div>
+        {mode === "instagram" && (
+          <>
         <div className="project" title={projectPath ?? "Not saved yet"}>
           {projectPath ? baseName(projectPath) : "untitled"}
           {dirty && <span className="dirty" title="Unsaved changes" />}
@@ -254,20 +290,29 @@ export default function App() {
           <button onClick={importFolder}>Import folder</button>
           <button onClick={() => addFiles()}>Add files</button>
         </div>
+          </>
+        )}
         {import.meta.env.DEV && <DevPathInput />}
         <div className="spacer" />
-        <div className="seg views">
-          {VIEWS.map((v, i) => (
-            <button key={v.id} className={view === v.id ? "on" : ""} onClick={() => st.setView(v.id)} title={`${MOD}${i + 1}`}>
-              {v.label}
-            </button>
-          ))}
-        </div>
+        {mode === "instagram" && (
+          <div className="seg views">
+            {VIEWS.map((v, i) => (
+              <button key={v.id} className={view === v.id ? "on" : ""} onClick={() => st.setView(v.id)} title={`${MOD}${i + 1}`}>
+                {v.label}
+              </button>
+            ))}
+          </div>
+        )}
         <button className="icon gear" onClick={() => st.setSettingsOpen(true)} title={`Settings (${MOD},)`}>
           ⚙
         </button>
       </header>
 
+      {mode === "browse" ? (
+        <main className="body">
+          <Browse />
+        </main>
+      ) : (
       <main className="body">
         <aside className="left">
           <SetList />
@@ -371,11 +416,12 @@ export default function App() {
           <ExportPanel />
         </aside>
       </main>
+      )}
 
       {drag && (
         <div className="drag-ghost" style={{ left: ghost.x, top: ghost.y }}>
           {ghost.thumb && <img src={fileSrc(ghost.thumb)} alt="" />}
-          {drag.kind === "library" && drag.paths.length > 1 && <span>{drag.paths.length}</span>}
+          {(drag.kind === "library" || drag.kind === "browse") && drag.paths.length > 1 && <span>{drag.paths.length}</span>}
         </div>
       )}
       {toast && <div className="toast">{toast}</div>}
@@ -395,7 +441,8 @@ function DevPathInput() {
       onChange={(e) => setV(e.target.value)}
       onKeyDown={(e) => {
         if (e.key === "Enter" && v.trim()) {
-          useStore.getState().importPaths([v.trim()]);
+          if (useStore.getState().settings.mode === "browse") openDropped(v.trim());
+          else useStore.getState().importPaths([v.trim()]);
           setV("");
         }
       }}

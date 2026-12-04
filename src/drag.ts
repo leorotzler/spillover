@@ -1,14 +1,21 @@
 import { create } from "zustand";
+import { useBrowse } from "./browseStore";
 import { useStore } from "./store";
 
 /**
  * Pointer-based drag & drop. HTML5 drag events don't fire inside the Tauri webview on Windows
  * while native file drops are enabled, so library → set and slide reordering use pointer events.
  */
-export type DragKind = { kind: "library"; paths: string[] } | { kind: "slide"; setId: string; from: number } | { kind: "set"; from: number };
+export type DragKind =
+  | { kind: "library"; paths: string[] }
+  | { kind: "slide"; setId: string; from: number }
+  | { kind: "set"; from: number }
+  | { kind: "browse"; paths: string[] };
 
 /** `setId: SET_LIST` means "insert position in the set list" (for reordering sets). */
 export const SET_LIST = "__sets__";
+/** `setId: BROWSE_LIST` means "insert position in the browse grid / filmstrip". */
+export const BROWSE_LIST = "__browse__";
 
 interface DragState {
   drag: DragKind | null;
@@ -26,6 +33,22 @@ const THRESHOLD = 6;
 /** Find the drop target under the pointer: a slide strip (with insert index) or a set in the list. */
 function hitTest(x: number, y: number, drag: DragKind): DragState["target"] {
   const el = document.elementFromPoint(x, y);
+  if (drag.kind === "browse") {
+    // Nearest cell (so gaps between cells still count); insert before or after it.
+    const list = el?.closest<HTMLElement>("[data-browse-list]");
+    if (!list) return null;
+    const vertical = list.dataset.browseList === "y";
+    let best: { d: number; index: number } | null = null;
+    for (const c of list.querySelectorAll<HTMLElement>("[data-bindex]")) {
+      const b = c.getBoundingClientRect();
+      const cx = b.left + b.width / 2;
+      const cy = b.top + b.height / 2;
+      const d = Math.hypot(x - cx, y - cy);
+      const after = vertical ? y > cy : x > cx;
+      if (!best || d < best.d) best = { d, index: Number(c.dataset.bindex) + (after ? 1 : 0) };
+    }
+    return best ? { setId: BROWSE_LIST, index: best.index } : null;
+  }
   if (drag.kind === "set") {
     const list = el?.closest<HTMLElement>("[data-set-list]");
     if (!list) return null;
@@ -93,10 +116,14 @@ export function beginDrag(e: React.PointerEvent, make: () => DragKind, thumb?: s
     const { drag, target } = useDrag.getState();
     useDrag.setState({ drag: null, target: null });
     if (!drag || !target) return;
+    if (drag.kind === "browse") {
+      if (target.setId === BROWSE_LIST) useBrowse.getState().move(drag.paths, target.index);
+      return;
+    }
     const st = useStore.getState();
     if (drag.kind === "set") {
       if (target.setId === SET_LIST) st.moveSet(drag.from, target.index > drag.from ? target.index - 1 : target.index);
-    } else if (target.setId === SET_LIST) {
+    } else if (target.setId === SET_LIST || target.setId === BROWSE_LIST) {
       return;
     } else if (drag.kind === "library") {
       st.addSlides(target.setId, drag.paths, target.index);

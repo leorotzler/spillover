@@ -7,6 +7,10 @@ Add a line under **Unreleased** with every user-visible change (sections: Added,
 
 ## [Unreleased]
 
+### Added
+- Browse mode (switch at the top left, or Ctrl/Cmd+Shift+1 / 2): open a folder and flip through it in a fast grid or a large detail view with a filmstrip. Shows JPG, PNG, WebP, TIFF and camera RAW files (CR2, CR3, NEF, ARW, RAF, DNG, ORF, RW2, PEF and more) through their embedded preview. Rotate with [ ] and drag images into your own order; both are saved by the app, never written into your files. "→ Instagram" adds the selected images to the Instagram library.
+- Presentations: ▶ Play (F5) shows the images fullscreen on the display you choose, fitted on a background color (white by default), with an optional crossfade. The main window becomes a presenter view with the current and next image, the slide count and a timer. Arrow keys, Space, PageUp/PageDown (clickers), B to blank the screen, Esc to end.
+
 ## [0.1.3] - 2026-12-03
 
 ### Fixed

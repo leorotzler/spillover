@@ -74,6 +74,18 @@ export function SettingsDialog() {
           </div>
 
           <div className="field">
+            <span className="label">Presentation</span>
+            <label className="check">
+              <input type="color" value={settings.presentBg} onChange={(e) => update({ presentBg: e.target.value })} aria-label="Background color" />
+              <span>Background color</span>
+            </label>
+            <label className="check">
+              <input type="checkbox" checked={settings.presentFade} onChange={(e) => update({ presentFade: e.target.checked })} />
+              <span>Crossfade between slides</span>
+            </label>
+          </div>
+
+          <div className="field">
             <span className="label">Default size for new sets</span>
             <select value={settings.defaultPresetId} onChange={(e) => update({ defaultPresetId: e.target.value })}>
               {presets.map((p) => (

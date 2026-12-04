@@ -18,6 +18,20 @@ const url = (name: string) => `${location.origin}/dev-samples/${name}`;
 
 type Chan<T> = { onmessage: (m: T) => void };
 
+// Browse: the samples plus two fake RAW files (shown with a sample as their "embedded preview").
+const RAWS: [string, string][] = [
+  ["DSCF0001.RAF", "lake_landscape.jpg"],
+  ["IMG_0420.CR3", "forest_portrait.jpg"],
+];
+const dims = new Map(SAMPLES.map(([n, w, h]) => [url(n), [w, h] as const]));
+for (const [raw, src] of RAWS) dims.set(url(raw), dims.get(url(src))!);
+const rawSrc = new Map(RAWS.map(([raw, src]) => [url(raw), url(src)]));
+let renderChan: Chan<unknown> | null = null;
+const laneTimers: Record<string, number[]> = { thumb: [], display: [] };
+let presentWin: Window | null = null;
+/** A presentation tab opened by hand (`/?window=presentation`) said hello: use it instead of a popup. */
+let presentTab = false;
+
 export function installMock() {
   mockWindows("main");
   mockIPC(
@@ -70,6 +84,46 @@ export function installMock() {
           return [Math.round(255 * (a.x as number)), 140, Math.round(255 * (a.y as number))];
         case "plugin:dialog|ask":
           return true;
+        case "browse_scan": {
+          const dir = String(a.dir);
+          if (/\.(jpe?g|png|webp|tiff?|raf|cr3)$/i.test(dir)) throw new Error("not a folder");
+          return {
+            entries: [...SAMPLES.map(([n]) => [n, false] as const), ...RAWS.map(([n]) => [n, true] as const)].map(([name, raw], i) => ({ path: url(name), name, bytes: 1, mtime: 1_700_000_000_000 + i * 86_400_000, raw })),
+            folders: [{ name: "day 2", path: `${dir}/day 2` }],
+          };
+        }
+        case "browse_state_load":
+          return JSON.parse(localStorage.getItem(`spillover-dev-browse:${a.dir}`) ?? "null");
+        case "browse_state_save":
+          localStorage.setItem(`spillover-dev-browse:${a.dir}`, JSON.stringify(a.state));
+          return null;
+        case "browse_subscribe":
+          renderChan = a.onEvent as Chan<unknown>;
+          return null;
+        case "browse_request": {
+          const lane = a.lane as string;
+          laneTimers[lane].forEach(clearTimeout);
+          laneTimers[lane] = (a.paths as string[]).map((p, i) =>
+            window.setTimeout(() => {
+              const [w, h] = dims.get(p) ?? [1000, 1000];
+              const s = Math.min(1, (a.maxEdge as number) / Math.max(w, h));
+              renderChan?.onmessage({ path: p, lane, src: rawSrc.get(p) ?? p, width: Math.round(w * s), height: Math.round(h * s) });
+            }, 25 * i + (lane === "display" ? 120 : 0)),
+          );
+          return null;
+        }
+        case "monitors":
+          return [
+            { name: "Built-in display", x: 0, y: 0, width: 2880, height: 1800, scale: 2, primary: true },
+            { name: "Projector", x: 2880, y: 0, width: 1920, height: 1080, scale: 1, primary: false },
+          ];
+        case "present_open":
+          if (!presentTab && (!presentWin || presentWin.closed)) presentWin = window.open(`${location.origin}/?window=presentation`, "spillover-presentation", "popup,width=960,height=540");
+          return null;
+        case "present_close":
+          presentWin?.close();
+          presentWin = null;
+          return null;
         default:
           return null;
       }
@@ -77,5 +131,21 @@ export function installMock() {
     { shouldMockEvents: true },
   );
   // Sample "paths" are already URLs.
-  (window as unknown as { __TAURI_INTERNALS__: { convertFileSrc: (p: string) => string } }).__TAURI_INTERNALS__.convertFileSrc = (p) => p;
+  const internals = (window as unknown as { __TAURI_INTERNALS__: { convertFileSrc: (p: string) => string; invoke: (cmd: string, args?: unknown, o?: unknown) => Promise<unknown> } }).__TAURI_INTERNALS__;
+  internals.convertFileSrc = (p) => p;
+  // The mock drops `emitTo`; carry it between the main and presentation browser windows instead.
+  const bus = new BroadcastChannel("spillover-dev-events");
+  const invoke = internals.invoke;
+  internals.invoke = (cmd, args, o) => {
+    if (cmd === "plugin:event|emit_to") {
+      const { event, payload } = args as { event: string; payload: unknown };
+      bus.postMessage({ event, payload });
+      return Promise.resolve(null);
+    }
+    return invoke(cmd, args, o);
+  };
+  bus.onmessage = async (m) => {
+    if (m.data.event === "present:ready") presentTab = true;
+    (await import("@tauri-apps/api/event")).emit(m.data.event, m.data.payload);
+  };
 }

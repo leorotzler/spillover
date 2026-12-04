@@ -1,7 +1,9 @@
 pub mod border;
+pub mod browse;
 pub mod film;
 pub mod imaging;
 pub mod meta;
+pub mod raw;
 pub mod share;
 pub mod text;
 pub mod transform;
@@ -17,7 +19,7 @@ use imaging::{EncodeOptions, Format, Op};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 const PREVIEW_VERSION: u32 = 2;
 const THUMB_SIZE: u32 = 320;
@@ -28,6 +30,8 @@ struct AppState {
     cancel: Arc<AtomicBool>,
     /// "Send to phone" server, if one is running.
     share: Mutex<Option<share::Share>>,
+    /// Browse renditions (started by the first `browse_subscribe`).
+    renderer: Mutex<Option<browse::Renderer>>,
 }
 
 // ---------- scanning ----------
@@ -115,13 +119,6 @@ fn cache_key(path: &Path, srgb: bool) -> String {
     format!("{:016x}", h.finish())
 }
 
-fn scaled(img: &image::DynamicImage, max: u32) -> Result<image::DynamicImage, String> {
-    let (w, h) = (img.width(), img.height());
-    let s = (max as f64 / w.max(h) as f64).min(1.0);
-    let out = (((w as f64 * s).round().max(1.0)) as u32, ((h as f64 * s).round().max(1.0)) as u32);
-    imaging::crop_resize(img, (0.0, 0.0, w as f64, h as f64), out)
-}
-
 fn make_previews(src: &Path, cache: &Path, srgb: bool) -> Result<(PathBuf, PathBuf), String> {
     let key = cache_key(src, srgb);
     for ext in ["jpg", "webp"] {
@@ -134,9 +131,9 @@ fn make_previews(src: &Path, cache: &Path, srgb: bool) -> Result<(PathBuf, PathB
     // WebP keeps transparency; everything else is a JPEG.
     let (fmt, ext) = if img.color().has_alpha() { (Format::Webp, "webp") } else { (Format::Jpg, "jpg") };
     let opts = EncodeOptions { format: fmt, quality: 84, srgb };
-    let p = scaled(&img, PREVIEW_SIZE)?;
+    let p = imaging::scale_to_fit(&img, PREVIEW_SIZE)?;
     drop(img);
-    let t = scaled(&p, THUMB_SIZE)?;
+    let t = imaging::scale_to_fit(&p, THUMB_SIZE)?;
     let (thumb, preview) = (cache.join(format!("{key}_t.{ext}")), cache.join(format!("{key}_p.{ext}")));
     imaging::save(&p, &opts, &preview)?;
     imaging::save(&t, &opts, &thumb)?;
@@ -163,6 +160,145 @@ fn generate_previews(app: AppHandle, paths: Vec<String>, srgb: bool, on_event: C
         });
     });
     Ok(())
+}
+
+// ---------- browse ----------
+
+#[tauri::command]
+async fn browse_scan(dir: String) -> Result<browse::Listing, String> {
+    tauri::async_runtime::spawn_blocking(move || browse::scan_folder(Path::new(&dir))).await.map_err(|e| e.to_string())?
+}
+
+/// Route rendition results to this channel (called once per UI load).
+#[tauri::command]
+fn browse_subscribe(app: AppHandle, state: State<'_, AppState>, on_event: Channel<browse::RenderEvent>) -> Result<(), String> {
+    let mut slot = state.renderer.lock().map_err(|e| e.to_string())?;
+    let sink = move |e: browse::RenderEvent| {
+        let _ = on_event.send(e);
+    };
+    match slot.as_ref() {
+        Some(r) => r.set_sink(sink),
+        None => {
+            let cache = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("browse");
+            std::fs::create_dir_all(&cache).map_err(|e| e.to_string())?;
+            // Leave a core free for the UI and exports.
+            let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).saturating_sub(1).clamp(2, 8);
+            *slot = Some(browse::Renderer::new(cache, threads, sink));
+        }
+    }
+    Ok(())
+}
+
+/// Replace the waiting list of one lane (most wanted first).
+#[tauri::command]
+fn browse_request(state: State<'_, AppState>, lane: browse::Lane, paths: Vec<String>, max_edge: u32, srgb: bool) -> Result<(), String> {
+    let slot = state.renderer.lock().map_err(|e| e.to_string())?;
+    slot.as_ref().ok_or("browse_subscribe first")?.request(lane, paths, max_edge.clamp(64, 8192), srgb);
+    Ok(())
+}
+
+fn browse_state_path(app: &AppHandle, dir: &str) -> Result<PathBuf, String> {
+    Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join("browse").join(browse::state_file_name(dir)))
+}
+
+/// Per-folder browse state (custom order, rotations); `null` if none was saved.
+#[tauri::command]
+fn browse_state_load(app: AppHandle, dir: String) -> Result<serde_json::Value, String> {
+    match std::fs::read_to_string(browse_state_path(&app, &dir)?) {
+        Ok(s) => Ok(serde_json::from_str(&s).unwrap_or(serde_json::Value::Null)),
+        Err(_) => Ok(serde_json::Value::Null),
+    }
+}
+
+#[tauri::command]
+fn browse_state_save(app: AppHandle, dir: String, state: serde_json::Value) -> Result<(), String> {
+    write_json_atomic(&browse_state_path(&app, &dir)?, &state)
+}
+
+// ---------- presentation ----------
+
+const PRESENT_LABEL: &str = "presentation";
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MonitorInfo {
+    name: String,
+    x: i32,
+    y: i32,
+    /// Physical pixels.
+    width: u32,
+    height: u32,
+    scale: f64,
+    primary: bool,
+}
+
+fn monitor_list(app: &AppHandle) -> Result<Vec<(MonitorInfo, tauri::Monitor)>, String> {
+    let primary = app.primary_monitor().ok().flatten().map(|m| *m.position());
+    let list = app.available_monitors().map_err(|e| e.to_string())?;
+    Ok(list
+        .into_iter()
+        .enumerate()
+        .map(|(i, m)| {
+            let (p, s) = (*m.position(), *m.size());
+            let info = MonitorInfo {
+                name: m.name().cloned().unwrap_or_else(|| format!("Display {}", i + 1)),
+                x: p.x,
+                y: p.y,
+                width: s.width,
+                height: s.height,
+                scale: m.scale_factor(),
+                primary: primary == Some(p),
+            };
+            (info, m)
+        })
+        .collect())
+}
+
+#[tauri::command]
+fn monitors(app: AppHandle) -> Result<Vec<MonitorInfo>, String> {
+    Ok(monitor_list(&app)?.into_iter().map(|(i, _)| i).collect())
+}
+
+/// Open (or move) the fullscreen presentation window on the named monitor.
+/// Async so the window is created off the main thread (avoids a deadlock on Windows).
+#[tauri::command]
+async fn present_open(app: AppHandle, monitor: Option<String>) -> Result<(), String> {
+    let list = monitor_list(&app)?;
+    let pick = list
+        .iter()
+        .find(|(i, _)| Some(&i.name) == monitor.as_ref())
+        .or_else(|| list.iter().find(|(i, _)| !i.primary))
+        .or_else(|| list.first())
+        .map(|(i, _)| (i.x, i.y, i.width, i.height, i.scale));
+    let win = match app.get_webview_window(PRESENT_LABEL) {
+        Some(w) => {
+            let _ = w.set_fullscreen(false);
+            w
+        }
+        None => tauri::WebviewWindowBuilder::new(&app, PRESENT_LABEL, tauri::WebviewUrl::App("index.html".into()))
+            .title("Spillover presentation")
+            .decorations(false)
+            .visible(false)
+            .focused(true)
+            .build()
+            .map_err(|e| e.to_string())?,
+    };
+    if let Some((x, y, w, h, _)) = pick {
+        // Move onto the monitor first; fullscreen then fills the monitor the window is on.
+        win.set_position(tauri::PhysicalPosition::new(x, y)).map_err(|e| e.to_string())?;
+        win.set_size(tauri::PhysicalSize::new(w, h)).map_err(|e| e.to_string())?;
+    }
+    win.set_fullscreen(true).map_err(|e| e.to_string())?;
+    win.show().map_err(|e| e.to_string())?;
+    let _ = win.set_focus();
+    Ok(())
+}
+
+#[tauri::command]
+fn present_close(app: AppHandle) {
+    if let Some(w) = app.get_webview_window(PRESENT_LABEL) {
+        let _ = w.destroy();
+    }
 }
 
 // ---------- export ----------
@@ -455,6 +591,18 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState::default())
+        .on_window_event(|win, ev| {
+            if let tauri::WindowEvent::Destroyed = ev {
+                let app = win.app_handle();
+                if win.label() == PRESENT_LABEL {
+                    let _ = app.emit_to("main", "present:closed", ());
+                } else if win.label() == "main" {
+                    if let Some(w) = app.get_webview_window(PRESENT_LABEL) {
+                        let _ = w.destroy();
+                    }
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             scan_paths,
             generate_previews,
@@ -469,7 +617,15 @@ pub fn run() {
             load_project,
             reveal_path,
             image_colors,
-            pick_color
+            pick_color,
+            browse_scan,
+            browse_subscribe,
+            browse_request,
+            browse_state_load,
+            browse_state_save,
+            monitors,
+            present_open,
+            present_close
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
