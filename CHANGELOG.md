@@ -3,9 +3,13 @@
 All notable changes to Spillover are listed here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/) (while in `0.x`: minor = new features, patch = fixes).
 
-Add a line under **Unreleased** with every user-visible change (sections: Added, Changed, Fixed, Removed). `npm run release -- <patch|minor|major>` turns it into a dated version.
+Add a line under **Unreleased** with every user-visible change (sections: Added, Changed, Fixed, Removed). `npm run release -- <patch|minor|major>` turns it into a dated version in a release PR; merging the PR tags and builds the release.
 
 ## [Unreleased]
+
+### Added
+- Windows and macOS installers are now built automatically and attached to each GitHub Release.
+- MIT license.
 
 ## [0.1.4] - 2026-12-04
 

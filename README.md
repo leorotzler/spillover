@@ -142,14 +142,22 @@ The app is unsigned. The first time you open it: right-click → Open, or run
 
 ## Versions and releases
 
-The version lives in `package.json` (Tauri reads it from there; `src-tauri/Cargo.toml` is kept in sync). Changes are listed in [CHANGELOG.md](CHANGELOG.md): add a line under **Unreleased** with each user-visible change. To release:
+The version lives in `package.json` (Tauri reads it from there; `src-tauri/Cargo.toml` is kept in sync). Changes are listed in [CHANGELOG.md](CHANGELOG.md): add a line under **Unreleased** with each user-visible change.
+
+`main` is protected: every change goes through a pull request, and CI (type-check, frontend build, `cargo test` on Windows and macOS) has to pass. To release:
 
 ```
+git switch main && git pull
 npm run release -- patch        # or minor, major, or an exact 1.2.3
-git push && git push origin v0.1.1
 ```
 
-The script needs a clean working tree and at least one Unreleased entry. It bumps the version in `package.json`, `package-lock.json`, `Cargo.toml` and `Cargo.lock`, dates the changelog section, commits `Release vX.Y.Z` and tags `vX.Y.Z`. It doesn't push. Then build as below; installer names carry the version.
+The script needs a clean, up-to-date `main` and at least one Unreleased entry. It creates the branch `release/vX.Y.Z`, bumps the version in `package.json`, `package-lock.json`, `Cargo.toml` and `Cargo.lock`, dates the changelog section, commits `Release vX.Y.Z`, pushes the branch and opens a pull request (with the [GitHub CLI](https://cli.github.com) if installed).
+
+Merging the PR runs the **Release** workflow: it tags `vX.Y.Z`, creates a draft GitHub Release with that version's changelog section, and builds the Windows installers (NSIS `.exe`, `.msi`) and the universal macOS `.dmg` into it. Check the draft on GitHub and click **Publish**.
+
+## License
+
+[MIT](LICENSE). The bundled fonts (JetBrains Mono, Barlow Condensed) are under the SIL Open Font License, see `src-tauri/assets/fonts/`.
 
 ## Layout
 
