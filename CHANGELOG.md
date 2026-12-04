@@ -7,6 +7,8 @@ Add a line under **Unreleased** with every user-visible change (sections: Added,
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-04
+
 ### Added
 - Windows and macOS installers are now built automatically and attached to each GitHub Release.
 - MIT license.
