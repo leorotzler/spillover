@@ -102,7 +102,11 @@ src/
     browse/PresenterView.tsx Main window while presenting (current, next, count, timer)
     browse/PresentWindow.tsx The fullscreen audience window (preloads with img.decode, crossfade)
     browse/FitImg.tsx   useSize + FitImg: contain-fit an image with an app-side quarter turn
-scripts/release.mjs     `npm run release`: bump version, date CHANGELOG, commit + tag
+scripts/release.mjs     `npm run release`: release branch, bump version, date CHANGELOG, commit, push, open PR
+scripts/changelog.mjs   Prints one version's CHANGELOG section (release notes); exports changelogSection
+.github/workflows/ci.yml       PRs + main: tsc, vite build, cargo test --locked on windows-latest and macos-latest
+.github/workflows/release.yml  Push to main with an untagged package.json version: tag vX.Y.Z, draft release, tauri-action builds (Windows NSIS/MSI, universal macOS dmg)
+LICENSE                 MIT (fonts are OFL, see src-tauri/assets/fonts)
 CHANGELOG.md            Keep a Changelog; add entries under [Unreleased]
 assets/icon-1024.png    Source icon
 dev-samples/            (gitignored) sample images for the browser mock
@@ -140,7 +144,8 @@ dev-samples/            (gitignored) sample images for the browser mock
 - Zustand selectors must return stable values (no new objects/arrays per call), or React loops. Don't put `useStore.getState()` in effect deps.
 - Styling: only CSS variables from `App.css`. Mono font, black/white base, accents `--accent #57cc99` and `--accent-2 #80ed99`. Text on an accent fill uses `--on-accent`; accent-colored text uses `--accent-ink` (darker in light mode for contrast). Dark is the default; light comes from `prefers-color-scheme` or `data-theme="light"` on `<html>`.
 - **Version pinning:** `tauri build` fails if the npm `@tauri-apps/*` and Rust crates differ in major.minor. Currently npm `@tauri-apps/api ~2.12`, `plugin-dialog ~2.8`, `cli ~2.12` ↔ crates `tauri 2.12.x`, `tauri-plugin-dialog 2.8.x` (pinned by `Cargo.lock`). Upgrade both sides together; check with `cargo tree -i tauri`.
-- **Versioning:** SemVer, tags `vX.Y.Z`. `package.json` is the single source: `tauri.conf.json` has `"version": "../package.json"`, Vite injects `__APP_VERSION__` (declared in `vite-env.d.ts`, shown in Settings), and `Cargo.toml` is synced by `scripts/release.mjs`. Don't edit versions by hand; use `npm run release`. The `.spillover` project `version: 1` is the file-format version, unrelated.
+- **Versioning:** SemVer, tags `vX.Y.Z`. `package.json` is the single source: `tauri.conf.json` has `"version": "../package.json"`, Vite injects `__APP_VERSION__` (declared in `vite-env.d.ts`, shown in Settings), and `Cargo.toml` is synced by `scripts/release.mjs`. Don't edit versions by hand; use `npm run release`, which opens a `release/vX.Y.Z` PR. Merging it lets `release.yml` tag and build a **draft** release (published by hand). No tags are made locally. The `.spillover` project `version: 1` is the file-format version, unrelated.
+- **Branches:** `main` is protected (PR + passing CI required); work on a branch and open a PR. Never push to `main` directly.
 - **Changelog:** every user-visible change adds a line under `## [Unreleased]` in `CHANGELOG.md` (Added / Changed / Fixed / Removed) in the same commit.
 - Bundle identifier `ch.spillover.desktop` (don't end it in `.app`; changing it moves where settings are stored).
 - Testing: don't drive native file dialogs with computer use. Use `cargo test`, the dev-only "dev: path" input in the toolbar (`npm run tauri dev`; in browse mode it opens a folder), or the browser mock. Mock presentation: the mock carries `emitTo` over a BroadcastChannel; open `http://localhost:1420/?window=presentation` in a second tab first, then press Play in the first (otherwise it tries a popup).
@@ -153,7 +158,7 @@ npm run tauri dev               # run the app with hot reload
 npm run dev                     # UI only in a browser at http://localhost:1420 with devmock (needs dev-samples/)
 npx tsc --noEmit                # type-check frontend
 cd src-tauri && cargo test      # Rust unit tests
-npm run release -- patch        # bump version (or minor/major/X.Y.Z), date CHANGELOG, commit + tag; no push
+npm run release -- patch        # on clean up-to-date main: release/vX.Y.Z branch + PR (or minor/major/X.Y.Z); merge → CI tags + builds draft release
 npm run tauri build             # Windows: NSIS + MSI in src-tauri/target/release/bundle/
 npm run tauri build -- --target universal-apple-darwin   # macOS (on a Mac): .app + .dmg
 cd src-tauri && cargo run --release --example bench -- <in_dir> <out_dir> [jpg|png|webp]

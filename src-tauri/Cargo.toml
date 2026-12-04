@@ -3,6 +3,7 @@ name = "spillover"
 version = "0.1.4"
 description = "Instagram post, carousel and panorama cropper"
 authors = []
+license = "MIT"
 edition = "2024"
 
 [lib]
