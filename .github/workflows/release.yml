@@ -25,7 +25,7 @@ jobs:
       version: ${{ steps.check.outputs.version }}
       release_id: ${{ steps.draft.outputs.id }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Is this version untagged?
         id: check
@@ -51,10 +51,13 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git tag -a "v$VERSION" -m "Spillover v$VERSION" "$GITHUB_SHA"
           git push origin "v$VERSION"
-          gh release create "v$VERSION" --draft --verify-tag \
-            --title "Spillover v$VERSION" --notes-file notes.md
-          id=$(gh api "repos/$GITHUB_REPOSITORY/releases" \
-            --jq ".[] | select(.tag_name == \"v$VERSION\") | .id" | head -n1)
+          # Take the id from the create response: a fresh draft may not show up
+          # in the release list yet, and without an id tauri-action skips uploads.
+          id=$(gh api -X POST "repos/$GITHUB_REPOSITORY/releases" \
+            -f tag_name="v$VERSION" -f name="Spillover v$VERSION" \
+            -F body=@notes.md -F draft=true --jq .id)
+          if [ -z "$id" ]; then echo "::error::no release id"; exit 1; fi
+          echo "Draft release id: $id"
           echo "id=$id" >> "$GITHUB_OUTPUT"
 
   build:
@@ -70,9 +73,9 @@ jobs:
             args: "--target universal-apple-darwin"
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
